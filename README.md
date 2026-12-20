@@ -2,7 +2,7 @@
 
 # CIC xDrive
 
-**Transfer case and DSC monitoring in the original BMW iDrive menu**
+**Switch xDrive off and on, watch the transfer case and clear DSC faults from the original BMW iDrive menu**
 
 BMW CIC HIGH &nbsp; · &nbsp; E & F series &nbsp; · &nbsp; QNX SH4
 
@@ -10,7 +10,7 @@ BMW CIC HIGH &nbsp; · &nbsp; E & F series &nbsp; · &nbsp; QNX SH4
 
 </div>
 
-Open **Vehicle Information → xDrive** to check the latest drivetrain status, follow the transfer case clutch and see how many faults the DSC reports. Turn the iDrive controller to move through the list and press it to select a row. The plugin uses the CIC diagnostic service and runs its queries in the background.
+Open **Vehicle Information → xDrive** to disable or enable xDrive for the current ignition cycle, follow the transfer case clutch and see how many faults the DSC reports. Turn the iDrive controller to move through the list and press it to select a row. The plugin uses the CIC diagnostic service and runs its queries in the background.
 
 ## Inside iDrive
 
@@ -35,23 +35,34 @@ The first row shows clutch status on VGSG70 and VGSG90 or the LMV activation fla
 
 | Spanish | English | Action |
 | --- | --- | --- |
-| Activar xDrive | Enable xDrive | Cancel the recurring disable and, on supported F-series DSCs at zero speed, write the flag back to active. |
-| Desactivar xDrive | Disable xDrive | At zero speed write `2E DBE1 00` (LMV_FUNKTION) to the DSC, verify by reading it back and repeat every minute while active. |
-| Desactivar al arrancar | Request disable at startup | Save the request for the next module start and begin checking now. |
+| Activar xDrive | Enable xDrive | Stop the recurring disable and write xDrive back to active, once, at zero speed. |
+| Desactivar xDrive | Disable xDrive | Write xDrive off at zero speed, verify it and repeat the check every minute while active. |
+| Desactivar al arrancar | Request disable at startup | Save the request so every module start disables xDrive and begins checking. |
 | Iniciar seguimiento | Start monitoring | Read immediately and schedule the next scan 60 seconds after completion. |
 | Detener seguimiento | Stop monitoring | Stop scheduled scans for this session and retain the startup preference. |
 | Averías | Faults | Read the DSC fault list and open the manual service controls. |
 | Datos VTG | VTG details | Open a dedicated transfer case page and request a full snapshot. |
 
-The write applies only to the current ignition cycle (the DSC discards it at KL15 off), so **Request disable at startup** reapplies it on each start. It is available on F-series DSCs `0F1860`, `0F1BD0`, `0F2510` and `0F2850`. On E-series cars with a DXC (`0BC1`, `0BC5`, `0BC8`, `0BC9`, `0BCA`) and a transfer case it sends `31 20 01` (clutch passive) or `31 20 00` (active), the `STEUERN_KUPPLUNG` request from the DXC SGBDs. The reply `71 20 xx` confirms the state, which the plugin remembers for the session. A result line shows whether the controller accepted and verified the change. The first row always comes from a controller reading. A missing, expired or nonzero speed sample defers the disable check. The startup checkbox uses a separate preference from earlier monitoring releases.
+Only ignition on (KL15) is needed. The engine can stay off. A missing, expired or nonzero speed sample defers every write.
+
+## Disabling xDrive
+
+The change lasts for the current ignition cycle only. The controller drops it when the ignition goes off, so **Request disable at startup** applies it again on each start.
+
+| Series | Controller | Request | Confirmation |
+| --- | --- | --- | --- |
+| F | DSC `0F1860` · `0F1BD0` · `0F2510` · `0F2850` | UDS `2E DB E1 00` off, `01` on (`LMV_FUNKTION`) | Read back `22 DB E1` |
+| E | DXC `0BC1` · `0BC5` · `0BC8` · `0BC9` · `0BCA` with a transfer case | KWP `31 20 01` clutch passive, `31 20 00` active (`STEUERN_KUPPLUNG`) | Reply `71 20 xx` |
+
+After a verified change the plugin waits two seconds, reads the DSC fault list and clears it without asking again. Codes go to the CFW log and no file is saved. A result line shows whether the controller accepted, rejected or could not verify each step. On E-series cars the plugin remembers the confirmed state for the session, because the controller has no read job for it.
 
 ## DSC fault memory
 
-**Clear DSC faults removes the entire fault memory of the DSC.** The operation is manual and separate from the xDrive controls. Stop monitoring, park the vehicle, switch off the engine and keep the ignition on.
+**Clear DSC faults removes the entire fault memory of the DSC.** The clear that follows an xDrive change is automatic. This page offers the same operation by hand, with a confirmation step. Stop monitoring, park the vehicle and keep the ignition on.
 
 1. Open **Faults** and review the codes. Use **Next page** for lists longer than 12 entries.
 2. Select **Clear DSC faults** and review the scope. Choose **Cancel** to return or **Confirm clear** to proceed.
-3. The worker checks the controller identity and the fault list again, saves a timestamped report in the plugin data directory and checks for a recent zero speed sample before submitting the request.
+3. The worker checks the controller identity and the fault list again, saves a timestamped report in the plugin data directory (the automatic clear skips the report) and checks for a recent zero speed sample before submitting the request.
 4. The page shows the result of the follow-up read. If verification is unavailable, choose **Refresh** to read the DSC again.
 
 ## VTG details
@@ -83,6 +94,7 @@ USB/
     └── cic-xdrive/
         ├── plugin.ini
         ├── xdrive.so
+        ├── LICENSE.md
         └── NOTICE.md
 ```
 
@@ -110,7 +122,7 @@ git clone https://github.com/josemalm32/cic-plugin-framework.git
 git clone https://github.com/josemalm32/cic-bmw-diagnostics.git
 git clone https://github.com/josemalm32/cic-xdrive.git
 Set-Location cic-xdrive
-python test.py
+python tests/run.py
 python build.py
 ```
 
@@ -118,11 +130,20 @@ Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installat
 
 | Source | Responsibility |
 | --- | --- |
-| [module.c](module.c) | HMI events, background worker, monitoring timer and preferences |
-| [screen.h](screen.h) | English and Spanish iDrive pages |
-| [vtg.h](vtg.h) | Transfer case measurement decoding and unit conversions |
-| [service.h](service.h) | Manual DSC service checks and verification |
-| [scan.h](scan.h) | Controller identification, clutch decoding and fault retrieval |
+| [src/module.c](src/module.c) | HMI events, background worker, monitoring timer and preferences |
+| [src/screen.h](src/screen.h) | English and Spanish iDrive pages |
+| [src/vtg.h](src/vtg.h) | Transfer case measurement decoding and unit conversions |
+| [src/service.h](src/service.h) | xDrive on/off writes, automatic and manual DSC fault clearing |
+| [src/scan.h](src/scan.h) | Controller identification, clutch decoding and fault retrieval |
 | [plugin.ini](plugin.ini) | CFW menu registration and module startup |
-| [test.py](test.py) | Desktop tests for the simulator, diagnostic parser and native screen |
+| [tests/run.py](tests/run.py) | Desktop tests for the simulator, diagnostic parser and native screen |
+| [LICENSE.md](LICENSE.md) | PolyForm Noncommercial License 1.0.0 |
 | [NOTICE.md](NOTICE.md) | Component credits and licensing |
+
+## License
+
+The original software is available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You may use, modify and share it for noncommercial purposes under those terms. For commercial use, including sales, paid installations and bundling with a paid product or service, contact [josemalm32](https://github.com/josemalm32) for a separate license.
+
+See [NOTICE.md](NOTICE.md) for the required attribution and third-party terms.
+
+Changing a safety controller's state can have consequences for the vehicle. The xDrive write and the automatic fault clear have not yet been confirmed on a car. You use this plugin at your own risk, and nothing here has been validated by BMW.
