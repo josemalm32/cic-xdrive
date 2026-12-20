@@ -14,22 +14,41 @@ Open **Vehicle Information → xDrive** to disable or enable xDrive for the curr
 
 ## Inside iDrive
 
-The screen follows the CIC language. Spanish uses the labels on the left and other CIC languages use English. These examples show a monitoring session with a ready VGSG clutch.
+The screen follows the CIC language. Spanish uses the labels below and other CIC languages use English. The first example is the main page after xDrive was disabled and the DSC faults were cleared, with the hint rows the plugin adds after a write.
 
 ```text
- Información del vehículo › xDrive       Vehicle Information › xDrive
-
-   xDrive: Listo                           xDrive: Ready
-   Velocidad: 0                            Speed: 0
-   Activar xDrive                          Enable xDrive
-   Desactivar xDrive                       Disable xDrive
-   [ ] Desactivar al arrancar · solicitud  [ ] Request disable at startup
-   Detener seguimiento                     Stop monitoring
-   Averías: 0                              Faults: 0
- › Datos VTG                             › VTG details
+Información del vehículo › xDrive
+┌──────────────────────────────────────────────────┐
+│ xDrive: Desactivado                              │
+│ Velocidad: 0                                     │
+│ Activar xDrive                                   │
+│ Desactivar xDrive · activo                       │
+│ [x] Desactivar al arrancar · solicitud           │
+│ Detener seguimiento                              │
+│ Averías: 0                                       │
+│ Datos VTG                                        │
+│ xDrive cambiado hasta apagar contacto            │
+│ Borrado verificado                               │
+└──────────────────────────────────────────────────┘
 ```
 
-The first row shows clutch status on VGSG70 and VGSG90 or the LMV activation flag on supported UDS controllers. Speed comes from the CIC. A dash replaces a missing or expired speed sample. **Faults** counts the codes reported by the DSC.
+```text
+Vehicle Information › xDrive
+┌──────────────────────────────────────────────────┐
+│ xDrive: Disabled                                 │
+│ Speed: 0                                         │
+│ Enable xDrive                                    │
+│ Disable xDrive · active                          │
+│ [x] Request disable at startup                   │
+│ Stop monitoring                                  │
+│ Faults: 0                                        │
+│ VTG details                                      │
+│ xDrive changed until ignition off                │
+│ Clear verified                                   │
+└──────────────────────────────────────────────────┘
+```
+
+Rows 1 to 8 are always present, in this order. The last two lines appear only after a write. A line **Waiting for zero speed** appears while a disable is pending and the car is moving. The first row shows the xDrive state: **Enabled** or **Disabled** from the controller, or the clutch state on VGSG70 and VGSG90 before any write. Speed comes from the CIC, and a dash replaces a missing or expired sample. **Faults** counts the codes reported by the DSC.
 
 ## Using iDrive
 
