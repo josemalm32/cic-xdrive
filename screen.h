@@ -26,6 +26,21 @@ static const char *drive_label(void)
     return busy?T("Consultando...","Reading..."):DASH;
 }
 
+static const char *service_label(void)
+{
+    switch(result) {
+    case CLEAR_WORKING: return T("Verificando y borrando...","Checking and clearing...");
+    case CLEAR_CHANGED: return T("Datos distintos. Revisa la lista","Data changed. Review the list");
+    case CLEAR_STOPPED: return T("Cancelado: comprobar velocidad","Cancelled: check speed");
+    case CLEAR_FAILED: return T("No se pudo completar","Request failed");
+    case CLEAR_UNVERIFIED: return T("Sin verificar. Actualiza la lista","Unverified. Refresh the list");
+    case CLEAR_DONE: return T("Borrado verificado","Clear verified");
+    case CLEAR_REMAINING: return T("Quedan averías","Faults remain");
+    case CLEAR_NO_REPORT: return T("No se pudo guardar la copia","Backup failed");
+    default: return "";
+    }
+}
+
 static int rows(void *p,char out[][CICFW_ROW_MAX],int max)
 {
     int n=0,i;
@@ -37,17 +52,40 @@ static int rows(void *p,char out[][CICFW_ROW_MAX],int max)
 #define ROW(...) do { if(n<max) snprintf(out[n++],CICFW_ROW_MAX,__VA_ARGS__); } while(0)
 #define FIELD(k,label,fmt) do { if(v->valid&(1u<<(k))) { ROW("%s: " fmt,label,v->value[k]); } else { ROW("%s: " DASH,label); } } while(0)
 #define FLAG(k,label) ROW("%s: %s",label,!(v->valid&(1u<<(k)))?DASH:(v->value[k]?T("Sí","Yes"):"No"))
-    if(!details) {
+    if(confirm_clear) {
+        ROW("%s",T("Cancelar","Cancel"));
+        ROW("%s",T("Borrar todas las averías del DSC","Clear the entire DSC fault memory"));
+        ROW("%s",T("Vehículo parado y motor apagado","Park vehicle and switch off engine"));
+        ROW("%s",T("Contacto dado","Keep ignition on"));
+        ROW("%s",T("Confirmar borrado","Confirm clear"));
+    } else if(fault_page) {
+        ROW("%s",T("Volver","Back"));
+        ROW("%s",busy?T("Leyendo...","Reading..."):T("Actualizar","Refresh"));
+        if(busy || current.fault_count<=0) ROW("%s",T("Borrado no disponible","Clear unavailable"));
+        else if(monitoring) ROW("%s",T("Detén el seguimiento para borrar","Stop monitoring before clearing"));
+        else if(!stopped(now)) ROW("%s",T("Se requiere velocidad cero","Zero speed required"));
+        else ROW("%s",T("Borrar averías del DSC...","Clear DSC faults..."));
+        if(result!=CLEAR_NONE) ROW("%s",service_label());
+        else if(current.fault_count<0) ROW("DSC: " DASH);
+        else ROW("DSC: %d",current.fault_count);
+        if(current.fault_count>12)
+            ROW("%s (%d/%d)",T("Página siguiente","Next page"),1+fault_offset/12,(current.fault_count+11)/12);
+        for(i=fault_offset;i<current.fault_count && i<fault_offset+12 && i<128;i++)
+            ROW("DTC %04lX   %s %02X",current.faults[i].code,T("Estado","Status"),current.faults[i].status);
+    } else if(!details) {
         ROW("xDrive: %s",drive_label());
         if(speed<0 || now<speed_time || now-speed_time>3)
             ROW("%s: " DASH,T("Velocidad","Speed"));
         else ROW("%s: %d",T("Velocidad","Speed"),speed);
+        ROW("%s",check_on?T("Activar xDrive · solo consulta","Enable xDrive · check only"):T("Activar xDrive","Enable xDrive"));
+        ROW("%s",check_off?T("Desactivar xDrive · solo consulta","Disable xDrive · check only"):T("Desactivar xDrive","Disable xDrive"));
+        ROW("[%c] %s",automatic?'x':' ',T("Desactivar al arrancar · solicitud","Request disable at startup"));
         ROW("%s",!initialized?T("Cargando...","Loading..."):
             monitoring?T("Detener seguimiento","Stop monitoring"):T("Iniciar seguimiento","Start monitoring"));
-        ROW("[%c] %s",automatic?'x':' ',T("Consultar al arrancar","Monitor at startup"));
         if(current.fault_count<0) ROW("%s: " DASH,T("Averías","Faults"));
         else ROW("%s: %d",T("Averías","Faults"),current.fault_count);
         ROW("%s",T("Datos VTG","VTG details"));
+        if(check_off && !stopped(now)) ROW("%s",T("Esperando velocidad cero","Waiting for zero speed"));
         if(save_error) ROW("%s",T("Error al guardar","Save failed"));
     } else {
         ROW("%s",T("Volver","Back"));

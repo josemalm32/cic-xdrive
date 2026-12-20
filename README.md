@@ -6,7 +6,7 @@
 
 BMW CIC HIGH &nbsp; · &nbsp; E & F series &nbsp; · &nbsp; QNX SH4
 
-[**Download v0.6.0**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.6.0/xdrive-diagnosis-0.6.0.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
+[**Download v0.7.0**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.7.0/xdrive-diagnosis-0.7.0.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
 
 </div>
 
@@ -21,8 +21,10 @@ The screen follows the CIC language. Spanish uses the labels on the left and oth
 
    xDrive: Listo                           xDrive: Ready
    Velocidad: 0                            Speed: 0
+   Activar xDrive                          Enable xDrive
+   Desactivar xDrive                       Disable xDrive
+   [ ] Desactivar al arrancar · solicitud  [ ] Request disable at startup
    Detener seguimiento                     Stop monitoring
-   [x] Consultar al arrancar               [x] Monitor at startup
    Averías: 0                              Faults: 0
  › Datos VTG                             › VTG details
 ```
@@ -33,14 +35,28 @@ The first row shows clutch status on VGSG70 and VGSG90 or the LMV activation fla
 
 | Spanish | English | Action |
 | --- | --- | --- |
+| Activar xDrive | Enable xDrive | Cancel the recurring disable request and read the actual status once. |
+| Desactivar xDrive | Disable xDrive | Request an immediate status check at zero speed and repeat the check every minute. |
+| Desactivar al arrancar | Request disable at startup | Save the request for the next module start and begin checking now. |
 | Iniciar seguimiento | Start monitoring | Read immediately and schedule the next scan 60 seconds after completion. |
 | Detener seguimiento | Stop monitoring | Stop scheduled scans for this session and retain the startup preference. |
-| Consultar al arrancar | Monitor at startup | Enable monitoring now and on subsequent starts. Clear the checkbox to stop and save the change. |
+| Averías | Faults | Read the DSC fault list and open the manual service controls. |
 | Datos VTG | VTG details | Open a dedicated transfer case page and request a full snapshot. |
+
+The two xDrive controls record requests and run status checks only. The first row always comes from a controller reading. A missing, expired or nonzero speed sample defers the disable check. The startup checkbox uses a separate preference from earlier monitoring releases.
+
+## DSC fault memory
+
+**Clear DSC faults removes the entire fault memory of the DSC.** The operation is manual and separate from the xDrive controls. Stop monitoring, park the vehicle, switch off the engine and keep the ignition on.
+
+1. Open **Faults** and review the codes. Use **Next page** for lists longer than 12 entries.
+2. Select **Clear DSC faults** and review the scope. Choose **Cancel** to return or **Confirm clear** to proceed.
+3. The worker checks the controller identity and the fault list again, saves a timestamped report in the plugin data directory and checks for a recent zero speed sample before submitting the request.
+4. The page shows the result of the follow-up read. If verification is unavailable, choose **Refresh** to read the DSC again.
 
 ## VTG details
 
-Select **Refresh** to request a new snapshot or **Back** to return to the six-row summary. Opening this page preserves your monitoring preference. When monitoring is active, each scheduled scan also updates the detail page while it is open.
+Select **Refresh** to request a new snapshot or **Back** to return to the overview. Opening this page preserves your monitoring preference. When monitoring is active, each scheduled scan also updates the detail page while it is open.
 
 | Reading | VGSG70 and VGSG90 | LMV_01 |
 | --- | --- | --- |
@@ -57,7 +73,7 @@ A dash means no usable measurement was returned. The overview and VTG fault coun
 ## Installation
 
 1. Install the [CIC Plugin Framework](https://github.com/josemalm32/cic-plugin-framework) with background HMI subscriptions (0.8.12). Enable `REMOTE_HMI` on the CIC.
-2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.6.0/xdrive-diagnosis-0.6.0.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
+2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.7.0/xdrive-diagnosis-0.7.0.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
 3. Insert the drive and open **Settings → CFW → Install and manage apps**. Select **xDrive** and install or update it.
 4. Restart the CIC to refresh the BMW menu entry. Open **Vehicle Information → xDrive** and select **Iniciar seguimiento**.
 
@@ -70,7 +86,7 @@ USB/
         └── NOTICE.md
 ```
 
-CFW stores the automatic monitoring preference in `monitor.cfg` under the plugin data directory. Updating the plugin keeps this setting.
+CFW stores the startup request in `request.cfg` under the plugin data directory. Updating the plugin keeps this setting.
 
 ## Reading the diagnostics
 
@@ -98,13 +114,14 @@ python test.py
 python build.py
 ```
 
-Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.6.0.zip`.
+Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.7.0.zip`.
 
 | Source | Responsibility |
 | --- | --- |
 | [module.c](module.c) | HMI events, background worker, monitoring timer and preferences |
 | [screen.h](screen.h) | English and Spanish iDrive pages |
 | [vtg.h](vtg.h) | Transfer case measurement decoding and unit conversions |
+| [service.h](service.h) | Manual DSC service checks and verification |
 | [scan.h](scan.h) | Controller identification, clutch decoding and fault retrieval |
 | [plugin.ini](plugin.ini) | CFW menu registration and module startup |
 | [test.py](test.py) | Desktop tests for the simulator, diagnostic parser and native screen |

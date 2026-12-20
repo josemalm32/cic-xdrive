@@ -1,5 +1,6 @@
 #include "cicfw/module.h"
 #include "scan.h"
+#include "service.h"
 #include <pthread.h>
 #include <time.h>
 #include <errno.h>
@@ -12,6 +13,11 @@ static pthread_cond_t wake=PTHREAD_COND_INITIALIZER;
 static pthread_t thread;
 static int initialized,closing,busy,monitoring,automatic,dirty,save_error;
 static char preference[512];
+static int fault_page,confirm_clear,clear_job,check_off,check_on;
+static int fault_offset,waiting_for_zero;
+static enum ClearResult result;
+enum { ENABLE=2, DISABLE, AUTO, FOLLOW, FAULTS, VTG };
+
 
 static int save_auto(int value)
 {
@@ -44,6 +50,44 @@ static int details,queued,spanish=1;
 static int speed=-1;
 static time_t speed_time;
 
+static int stopped(time_t now)
+{
+    return speed==0 && now>=speed_time && now-speed_time<=3;
+}
+
+static int service_ready(void)
+{
+    int ready;
+    pthread_mutex_lock(&lock);
+    ready=!closing && !monitoring && !check_off && stopped(time(NULL));
+    pthread_mutex_unlock(&lock);
+    return ready;
+}
+
+static int report(const Snapshot *s)
+{
+    FILE *f;
+    char path[580];
+    int i,ok;
+    if(!preference[0]) return 0;
+#ifdef _WIN32
+    if(mkdir(host->data_dir) && errno!=EEXIST) return 0;
+#else
+    if(mkdir(host->data_dir,0755) && errno!=EEXIST) return 0;
+#endif
+    snprintf(path,sizeof path,"%s/dsc-before-%lu.txt",host->data_dir,(unsigned long)time(NULL));
+    f=fopen(path,"wb");
+    if(!f) return 0;
+    ok=fprintf(f,"DSC %s %04lX DTCs %d\n",s->uds?"UDS":"KWP",s->dsc_id,s->fault_count)>0;
+    for(i=0;i<s->fault_count && ok;i++) {
+        char line[64];
+        snprintf(line,sizeof line,"DTC %06lX status %02X",s->faults[i].code,s->faults[i].status);
+        host->log(host->ctx,line);
+        ok=fprintf(f,"%s\n",line)>0;
+    }
+    return fclose(f)==0 && ok;
+}
+
 static int speed_value(const unsigned char *buf,int n)
 {
     if(n!=4 && n!=6) return -1;
@@ -61,7 +105,13 @@ static int32_t event(void *self,uint32_t kind,uint32_t id,const void *parcel)
     int n,i,pos,first;
     char line[64];
     (void)self;
-    if(kind==CICFW_MOD_EV_BACK_POLICY) return details?CICFW_BACK_PROVIDED:0;
+    if(kind==CICFW_MOD_EV_VISIBILITY && !id) {
+        pthread_mutex_lock(&lock);
+        confirm_clear=0;
+        pthread_mutex_unlock(&lock);
+        return 0;
+    }
+    if(kind==CICFW_MOD_EV_BACK_POLICY) return (details || fault_page)?CICFW_BACK_PROVIDED:0;
     if(kind!=CICFW_MOD_EV_DATA_UPDATE) return 0;
     if(id==238) {
         unsigned lang=0;
@@ -95,6 +145,12 @@ static int32_t event(void *self,uint32_t kind,uint32_t id,const void *parcel)
         time_t now=time(NULL);
         first=first || now!=speed_time || (value<0)!=(speed<0);
         if(speed<0 && value>=0) pthread_cond_signal(&wake);
+        if(value!=0 && confirm_clear) { confirm_clear=0; first=1; }
+        if(value==0 && waiting_for_zero && check_off) {
+            waiting_for_zero=0;
+            busy=1;
+            pthread_cond_signal(&wake);
+        }
         speed=value;
         speed_time=now;
     }
@@ -110,13 +166,18 @@ static void *worker(void *unused)
     BdTransport t;
     Snapshot next;
     struct timespec deadline={0,0};
-    int saved,rc,full;
+    int saved,rc,full,service;
+    enum ClearResult outcome;
+    Snapshot review;
     int initial=load_auto();
     (void)unused;
     bd_moip_transport(&t);
     pthread_mutex_lock(&lock);
-    monitoring=automatic=initial;
-    busy=busy || initial;
+    check_off=monitoring=automatic=initial;
+    waiting_for_zero=initial && !stopped(time(NULL));
+    busy=busy || (initial && !waiting_for_zero);
+    clock_gettime(CLOCK_REALTIME,&deadline);
+    deadline.tv_sec+=60;
     initialized=1;
     pthread_mutex_unlock(&lock);
     if(host->refresh) host->refresh(host->ctx);
@@ -129,6 +190,11 @@ static void *worker(void *unused)
             rc=save_auto(saved);
             pthread_mutex_lock(&lock);
             save_error=rc!=0;
+            if(!closing) {
+                pthread_mutex_unlock(&lock);
+                if(host->refresh) host->refresh(host->ctx);
+                pthread_mutex_lock(&lock);
+            }
             if(dirty) continue;
         }
         if(!closing && !busy) {
@@ -139,22 +205,36 @@ static void *worker(void *unused)
                 if(pthread_cond_timedwait(&wake,&lock,&expiry)==ETIMEDOUT &&
                    speed>=0 && time(NULL)>=speed_time+4) {
                     speed=-1;
+                    confirm_clear=0;
                     pthread_mutex_unlock(&lock);
                     if(host->refresh) host->refresh(host->ctx);
                     pthread_mutex_lock(&lock);
                 }
             } else if(!monitoring) pthread_cond_wait(&wake,&lock);
-            else if(pthread_cond_timedwait(&wake,&lock,&deadline)==ETIMEDOUT && monitoring) busy=1;
+            else if(pthread_cond_timedwait(&wake,&lock,&deadline)==ETIMEDOUT && monitoring) {
+                if(!check_off || stopped(time(NULL))) busy=1;
+                else {
+                    clock_gettime(CLOCK_REALTIME,&deadline);
+                    deadline.tv_sec+=60;
+                }
+            }
             continue;
         }
         if(closing) break;
         full=details;
+        service=clear_job;
+        clear_job=0;
+        if(service) review=current;
         pthread_mutex_unlock(&lock);
-        scan(&t,record,&next,full);
+        outcome=CLEAR_NONE;
+        if(service) outcome=service_clear(&t,record,&review,&next,service_ready,report);
+        else scan(&t,record,&next,full);
         pthread_mutex_lock(&lock);
         clock_gettime(CLOCK_REALTIME,&deadline);
         deadline.tv_sec+=60;
         current=next;
+        if(service) result=outcome;
+        if(fault_offset>=current.fault_count) fault_offset=0;
         busy=queued && details;
         queued=0;
         if(closing) continue;
@@ -171,17 +251,19 @@ static int start(const CicFwHostV1 *h,void **self)
     host=h;
     memset(samples,0,sizeof samples);
     details=queued=0;
+    check_on=check_off=fault_page=confirm_clear=clear_job=fault_offset=0;
+    result=CLEAR_NONE;
     speed=-1;
     *self=&current;
     closing=monitoring=automatic=dirty=save_error=0;
     preference[0]=0;
     if(h->struct_size>=offsetof(CicFwHostV1,data_dir)+sizeof h->data_dir &&
        h->data_dir && *h->data_dir && strlen(h->data_dir)+16<sizeof preference)
-        snprintf(preference,sizeof preference,"%s/monitor.cfg",h->data_dir);
+        snprintf(preference,sizeof preference,"%s/request.cfg",h->data_dir);
     initialized=busy=0;
     memset(&current,0,sizeof current);
     current.lmv=current.clutch=current.fault_count=current.vtg.faults=-1;
-    record("xDrive Diagnosis 0.6.0 read-only");
+    record("xDrive Diagnosis 0.7.0 manual DSC service");
     return pthread_create(&thread,NULL,worker,NULL)?-1:0;
 }
 static void stop(void *p)
@@ -199,23 +281,66 @@ static int choose(void *p,int row)
 {
     (void)p;
     pthread_mutex_lock(&lock);
-    if(details) {
+    if(closing || result==CLEAR_WORKING) goto done;
+    if(fault_page) {
+        if(confirm_clear) {
+            if(row==0 || row==4) confirm_clear=0;
+            if(row==4 && !busy && stopped(time(NULL)) && !monitoring) {
+                clear_job=busy=1;
+                result=CLEAR_WORKING;
+            }
+        } else if(row==0) {
+            fault_page=0;
+            result=CLEAR_NONE;
+        } else if(row==1 && !busy) {
+            busy=1;
+            result=CLEAR_NONE;
+        } else if(row==2 && !busy && !monitoring && current.fault_count>0 &&
+                  current.fault_count<=128 && stopped(time(NULL))) {
+            confirm_clear=1;
+        } else if(row==4 && current.fault_count>12) {
+            fault_offset+=12;
+            if(fault_offset>=current.fault_count) fault_offset=0;
+        }
+    } else if(details) {
         if(row==0) { details=0; queued=0; }
-        else if(row==1 && !busy) { busy=1; pthread_cond_signal(&wake); }
-    } else if(row==5 && !closing) {
+        else if(row==1 && !busy) busy=1;
+    } else if(row==VTG) {
         details=1;
         queued=busy;
         busy=1;
-        pthread_cond_signal(&wake);
-    } else if(initialized && !closing && (row==2 || row==3)) {
-        if(row==3) {
+    } else if(row==FAULTS) {
+        fault_page=1;
+        fault_offset=0;
+        result=CLEAR_NONE;
+        busy=1;
+    } else if(initialized) {
+        switch(row) {
+        case ENABLE:
+            check_on=1;
+            check_off=monitoring=0;
+            busy=1;
+            break;
+        case AUTO:
             automatic=!automatic;
             dirty=1;
-            monitoring=automatic;
-        } else monitoring=!monitoring;
-        if(monitoring) busy=1;
-        pthread_cond_signal(&wake);
+            if(!automatic) { check_on=check_off=monitoring=0; break; }
+            /* fall through */
+        case DISABLE:
+            check_on=0;
+            check_off=monitoring=1;
+            waiting_for_zero=!stopped(time(NULL));
+            if(!waiting_for_zero) busy=1;
+            break;
+        case FOLLOW:
+            check_on=check_off=0;
+            monitoring=!monitoring;
+            if(monitoring) busy=1;
+            break;
+        }
     }
+    pthread_cond_signal(&wake);
+done:
     pthread_mutex_unlock(&lock);
     return CICFW_SEL_STAY;
 }

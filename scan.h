@@ -6,7 +6,8 @@
 
 typedef struct {
     Vtg vtg;
-    int fault_count;
+    int fault_count,uds;
+    BdDtc faults[128];
     unsigned long dsc_id;
     int lmv,clutch;
     unsigned long transfer_id;
@@ -73,7 +74,6 @@ static void scan(BdTransport *t, Logger log, Snapshot *s,int details)
 {
     static const unsigned char lmv[]={0x22,0xdb,0xe1}, clutch[]={0x21,1};
     unsigned char r[512];
-    BdDtc codes[128];
     unsigned long id,vg;
     int uds=0,n,count,i;
     unsigned total;
@@ -89,6 +89,7 @@ static void scan(BdTransport *t, Logger log, Snapshot *s,int details)
     id=identify(t,log,0x29,0);
     if(!id) { uds=1; id=identify(t,log,0x29,1); }
     s->dsc_id=id;
+    s->uds=uds;
     if(!id && !details) goto done;
     vg=identify(t,log,0x19,uds);
     if(!id && !vg) { uds=0; vg=identify(t,log,0x19,0); }
@@ -107,11 +108,11 @@ static void scan(BdTransport *t, Logger log, Snapshot *s,int details)
     if(details) read_vtg(t,log,s,uds);
     if(!id) goto done;
     n=request(t,log,0x29,uds?BD_REQ_UDS_DTC:BD_REQ_KWP_DTC,uds?3:4,r);
-    count=uds?bd_dtc_uds(r,n,codes,128,&total):bd_dtc_kwp(r,n,codes,128,&total);
+    count=uds?bd_dtc_uds(r,n,s->faults,128,&total):bd_dtc_kwp(r,n,s->faults,128,&total);
     if(count>=0) {
         s->fault_count=(int)total;
         for(i=0;i<count && i<128;i++) {
-            snprintf(line,sizeof line,"DSC DTC=%04lX status=%02X",codes[i].code,codes[i].status);
+            snprintf(line,sizeof line,"DSC DTC=%04lX status=%02X",s->faults[i].code,s->faults[i].status);
             log(line);
         }
     }
