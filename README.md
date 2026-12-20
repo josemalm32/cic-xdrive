@@ -6,7 +6,7 @@
 
 BMW CIC HIGH &nbsp; · &nbsp; E & F series &nbsp; · &nbsp; QNX SH4
 
-[**Download v0.7.0**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.7.0/xdrive-diagnosis-0.7.0.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
+[**Download v0.8.0**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.0/xdrive-diagnosis-0.8.0.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
 
 </div>
 
@@ -35,15 +35,15 @@ The first row shows clutch status on VGSG70 and VGSG90 or the LMV activation fla
 
 | Spanish | English | Action |
 | --- | --- | --- |
-| Activar xDrive | Enable xDrive | Cancel the recurring disable request and read the actual status once. |
-| Desactivar xDrive | Disable xDrive | Request an immediate status check at zero speed and repeat the check every minute. |
+| Activar xDrive | Enable xDrive | Cancel the recurring disable and, on supported F-series DSCs at zero speed, write the flag back to active. |
+| Desactivar xDrive | Disable xDrive | At zero speed write `2E DBE1 00` (LMV_FUNKTION) to the DSC, verify by reading it back and repeat every minute while active. |
 | Desactivar al arrancar | Request disable at startup | Save the request for the next module start and begin checking now. |
 | Iniciar seguimiento | Start monitoring | Read immediately and schedule the next scan 60 seconds after completion. |
 | Detener seguimiento | Stop monitoring | Stop scheduled scans for this session and retain the startup preference. |
 | Averías | Faults | Read the DSC fault list and open the manual service controls. |
 | Datos VTG | VTG details | Open a dedicated transfer case page and request a full snapshot. |
 
-The two xDrive controls record requests and run status checks only. The first row always comes from a controller reading. A missing, expired or nonzero speed sample defers the disable check. The startup checkbox uses a separate preference from earlier monitoring releases.
+The write applies only to the current ignition cycle (the DSC discards it at KL15 off), so **Request disable at startup** reapplies it on each start. It is available on F-series DSCs `0F1860`, `0F1BD0`, `0F2510` and `0F2850`. On E-series cars with a DXC (`0BC1`, `0BC5`, `0BC8`, `0BC9`, `0BCA`) and a transfer case it sends `31 20 01` (clutch passive) or `31 20 00` (active), the `STEUERN_KUPPLUNG` request from the DXC SGBDs. The reply `71 20 xx` confirms the state, which the plugin remembers for the session. A result line shows whether the controller accepted and verified the change. The first row always comes from a controller reading. A missing, expired or nonzero speed sample defers the disable check. The startup checkbox uses a separate preference from earlier monitoring releases.
 
 ## DSC fault memory
 
@@ -73,7 +73,7 @@ A dash means no usable measurement was returned. The overview and VTG fault coun
 ## Installation
 
 1. Install the [CIC Plugin Framework](https://github.com/josemalm32/cic-plugin-framework) with background HMI subscriptions (0.8.12). Enable `REMOTE_HMI` on the CIC.
-2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.7.0/xdrive-diagnosis-0.7.0.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
+2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.0/xdrive-diagnosis-0.8.0.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
 3. Insert the drive and open **Settings → CFW → Install and manage apps**. Select **xDrive** and install or update it.
 4. Restart the CIC to refresh the BMW menu entry. Open **Vehicle Information → xDrive** and select **Iniciar seguimiento**.
 
@@ -114,7 +114,7 @@ python test.py
 python build.py
 ```
 
-Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.7.0.zip`.
+Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.8.0.zip`.
 
 | Source | Responsibility |
 | --- | --- |

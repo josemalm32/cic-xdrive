@@ -40,7 +40,7 @@ int main(void){
     Snapshot s={0},fresh;
     enum ClearResult expected[]={CLEAR_DONE,CLEAR_STOPPED,CLEAR_NO_REPORT,
         CLEAR_FAILED,CLEAR_UNVERIFIED,CLEAR_CHANGED,CLEAR_REMAINING};
-    (void)scan; s.fault_count=1;s.faults[0].code=0x1234;s.faults[0].status=8;
+    (void)scan;(void)lmv_write;(void)dxc_write; s.fault_count=1;s.faults[0].code=0x1234;s.faults[0].status=8;
     for(uds=0;uds<2;uds++){
         s.uds=uds;s.dsc_id=uds?0xf1860:0xbc1;
         for(fail=0;fail<7;fail++){

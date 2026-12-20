@@ -16,6 +16,8 @@ static char preference[512];
 static int fault_page,confirm_clear,clear_job,check_off,check_on;
 static int fault_offset,waiting_for_zero;
 static enum ClearResult result;
+static enum LmvResult lmv_result;
+static int e_state=-1;
 enum { ENABLE=2, DISABLE, AUTO, FOLLOW, FAULTS, VTG };
 
 
@@ -53,6 +55,15 @@ static time_t speed_time;
 static int stopped(time_t now)
 {
     return speed==0 && now>=speed_time && now-speed_time<=3;
+}
+
+static int at_rest(void)
+{
+    int ready;
+    pthread_mutex_lock(&lock);
+    ready=!closing && stopped(time(NULL));
+    pthread_mutex_unlock(&lock);
+    return ready;
 }
 
 static int service_ready(void)
@@ -161,12 +172,41 @@ static int32_t event(void *self,uint32_t kind,uint32_t id,const void *parcel)
 }
 
 static void record(const char *text) { host->log(host->ctx,text); }
+
+/* After a verified xDrive change: re-read the DSC fault list and clear it
+ * (zero speed required, no confirmation, no report file; DTCs go to the log). */
+static int log_faults(const Snapshot *s)
+{
+    int i;
+    char line[64];
+    for(i=0;i<s->fault_count;i++) {
+        snprintf(line,sizeof line,"DTC %06lX status %02X",s->faults[i].code,s->faults[i].status);
+        host->log(host->ctx,line);
+    }
+    return 1;
+}
+
+static enum ClearResult auto_clear(BdTransport *t,Snapshot *s)
+{
+    static Snapshot review;
+    struct timespec pause={2,0};
+    int ok;
+    nanosleep(&pause,NULL);
+    review=*s;
+    if(t->open(t->ctx,1)) return CLEAR_FAILED;
+    ok=read_faults(t,record,&review);
+    t->close(t->ctx);
+    if(!ok) return CLEAR_FAILED;
+    if(review.fault_count<=0) { *s=review; return CLEAR_DONE; }
+    return service_clear(t,record,&review,s,at_rest,log_faults);
+}
 static void *worker(void *unused)
 {
     BdTransport t;
     Snapshot next;
     struct timespec deadline={0,0};
-    int saved,rc,full,service;
+    int saved,rc,full,service,want,now;
+    enum LmvResult lmv;
     enum ClearResult outcome;
     Snapshot review;
     int initial=load_auto();
@@ -225,15 +265,37 @@ static void *worker(void *unused)
         service=clear_job;
         clear_job=0;
         if(service) review=current;
+        want=service?-1:check_off?0:check_on?1:-1;
         pthread_mutex_unlock(&lock);
         outcome=CLEAR_NONE;
+        lmv=LMV_NONE;
+        now=-1;
         if(service) outcome=service_clear(&t,record,&review,&next,service_ready,report);
-        else scan(&t,record,&next,full);
+        else {
+            scan(&t,record,&next,full);
+            if(!next.uds && e_state>=0) next.lmv=e_state;
+            if(want>=0 && lmv_supported(&next)) {
+                if(next.lmv==want) lmv=LMV_SAME;
+                else if(next.lmv==!want) lmv=lmv_write(&t,record,&next,want,at_rest,&now);
+                if(lmv==LMV_OK || lmv==LMV_UNVERIFIED) next.lmv=now;
+            } else if(want>=0 && dxc_supported(&next)) {
+                if(e_state==want) lmv=LMV_SAME;
+                else {
+                    lmv=dxc_write(&t,record,&next,want,at_rest,&now);
+                    if(lmv==LMV_OK) { e_state=now; next.lmv=now; }
+                }
+            } else if(want>=0) lmv=LMV_UNSUPPORTED;
+            if(lmv==LMV_OK) { int keep=next.lmv; outcome=auto_clear(&t,&next); next.lmv=keep; }
+        }
         pthread_mutex_lock(&lock);
+        if(want>=0 && !service) {
+            lmv_result=lmv;
+            if(want==1) check_on=0;
+        }
         clock_gettime(CLOCK_REALTIME,&deadline);
         deadline.tv_sec+=60;
         current=next;
-        if(service) result=outcome;
+        if(service || outcome!=CLEAR_NONE) result=outcome;
         if(fault_offset>=current.fault_count) fault_offset=0;
         busy=queued && details;
         queued=0;
@@ -253,6 +315,8 @@ static int start(const CicFwHostV1 *h,void **self)
     details=queued=0;
     check_on=check_off=fault_page=confirm_clear=clear_job=fault_offset=0;
     result=CLEAR_NONE;
+    lmv_result=LMV_NONE;
+    e_state=-1;
     speed=-1;
     *self=&current;
     closing=monitoring=automatic=dirty=save_error=0;
@@ -263,7 +327,7 @@ static int start(const CicFwHostV1 *h,void **self)
     initialized=busy=0;
     memset(&current,0,sizeof current);
     current.lmv=current.clutch=current.fault_count=current.vtg.faults=-1;
-    record("xDrive Diagnosis 0.7.0 manual DSC service");
+    record("xDrive Diagnosis 0.8.0 LMV write + manual DSC service");
     return pthread_create(&thread,NULL,worker,NULL)?-1:0;
 }
 static void stop(void *p)
@@ -317,6 +381,7 @@ static int choose(void *p,int row)
     } else if(initialized) {
         switch(row) {
         case ENABLE:
+            lmv_result=LMV_NONE;
             check_on=1;
             check_off=monitoring=0;
             busy=1;
@@ -327,6 +392,7 @@ static int choose(void *p,int row)
             if(!automatic) { check_on=check_off=monitoring=0; break; }
             /* fall through */
         case DISABLE:
+            lmv_result=LMV_NONE;
             check_on=0;
             check_off=monitoring=1;
             waiting_for_zero=!stopped(time(NULL));

@@ -10,3 +10,5 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([exe],cwd=tmp,check=True)
     subprocess.run(["gcc","-Wall","-Wextra","-Werror","-I../cic-bmw-diagnostics/src","test_service.c","../cic-bmw-diagnostics/src/proto.c","-o",exe],check=True)
     subprocess.run([exe],cwd=tmp,check=True)
+    subprocess.run(["gcc","-Wall","-Wextra","-Werror","-I../cic-bmw-diagnostics/src","test_lmv.c","../cic-bmw-diagnostics/src/proto.c","-o",exe],check=True)
+    subprocess.run([exe],cwd=tmp,check=True)

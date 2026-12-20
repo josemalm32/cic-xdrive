@@ -59,3 +59,81 @@ out:
     t->close(t->ctx);
     return result;
 }
+
+/* xDrive on/off: UDS 2E DB E1 <0|1> on the DSC (LMV_FUNKTION). The ECU keeps
+ * the value only for the current KL15 cycle, so it is never coded permanently. */
+enum LmvResult {
+    LMV_NONE, LMV_OK, LMV_SAME, LMV_STOPPED, LMV_REJECTED, LMV_FAILED,
+    LMV_UNVERIFIED, LMV_UNSUPPORTED
+};
+
+static int lmv_supported(const Snapshot *s)
+{
+    return s->uds && (s->dsc_id==0xf1860 || s->dsc_id==0xf1bd0 ||
+                      s->dsc_id==0xf2510 || s->dsc_id==0xf2850);
+}
+
+static enum LmvResult lmv_write(BdTransport *t,Logger log,const Snapshot *s,int want,
+    int (*stationary)(void),int *now)
+{
+    static const unsigned char read[]={0x22,0xdb,0xe1};
+    unsigned char q[4]={0x2e,0xdb,0xe1,0},r[512];
+    unsigned size=0,nrc=0;
+    int rc,n;
+    enum LmvResult result=LMV_FAILED;
+    *now=s->lmv;
+    if(!lmv_supported(s) || (want!=0 && want!=1) || (s->lmv!=0 && s->lmv!=1))
+        return LMV_UNSUPPORTED;
+    if(s->lmv==want) return LMV_SAME;
+    if(!stationary()) return LMV_STOPPED;
+    if(t->open(t->ctx,0)) return LMV_FAILED;
+    if(identify(t,log,0x29,1)!=s->dsc_id) goto out;
+    if(!stationary()) { result=LMV_STOPPED; goto out; }
+    q[3]=(unsigned char)want;
+    log(want?"DSC LMV enable":"DSC LMV disable");
+    rc=t->query(t->ctx,0x29,q,sizeof q,r,&size,&nrc,3000);
+    if(rc==1) { result=LMV_REJECTED; goto out; }
+    if(rc || size!=3 || memcmp(r,"\x6e\xdb\xe1",3)) goto out;
+    n=request(t,log,0x29,read,sizeof read,r);
+    if(n==4 && !memcmp(r,"\x62\xdb\xe1",3) && r[3]<=1) {
+        *now=r[3];
+        result=r[3]==want?LMV_OK:LMV_UNVERIFIED;
+    } else result=LMV_UNVERIFIED;
+out:
+    t->close(t->ctx);
+    return result;
+}
+
+/* E-series xDrive (DXC at 0x29, KWP): STEUERN_KUPPLUNG from DXC_70/DXC_90,
+ * request 31 20 01 = Kupplung_passiv_geschaltet (xDrive off), 31 20 00 = aktiv.
+ * The reply 71 20 <state> carries the state; there is no separate read job. */
+static int dxc_supported(const Snapshot *s)
+{
+    return !s->uds && s->transfer_id && (s->dsc_id==0xbc1 || s->dsc_id==0xbc5 ||
+        s->dsc_id==0xbc8 || s->dsc_id==0xbc9 || s->dsc_id==0xbca);
+}
+
+static enum LmvResult dxc_write(BdTransport *t,Logger log,const Snapshot *s,int want,
+    int (*stationary)(void),int *now)
+{
+    unsigned char q[3]={0x31,0x20,0},r[512];
+    unsigned size=0,nrc=0;
+    int rc;
+    enum LmvResult result=LMV_FAILED;
+    *now=-1;
+    if(!dxc_supported(s) || (want!=0 && want!=1)) return LMV_UNSUPPORTED;
+    if(!stationary()) return LMV_STOPPED;
+    if(t->open(t->ctx,0)) return LMV_FAILED;
+    if(identify(t,log,0x29,0)!=s->dsc_id) goto out;
+    if(!stationary()) { result=LMV_STOPPED; goto out; }
+    q[2]=want?0:1;
+    log(want?"DXC clutch active":"DXC clutch passive");
+    rc=t->query(t->ctx,0x29,q,sizeof q,r,&size,&nrc,3000);
+    if(rc==1) { result=LMV_REJECTED; goto out; }
+    if(rc || size<3 || r[0]!=0x71 || r[1]!=0x20) goto out;
+    if(r[2]==q[2]) { *now=want; result=LMV_OK; }
+    else result=LMV_UNVERIFIED;
+out:
+    t->close(t->ctx);
+    return result;
+}
