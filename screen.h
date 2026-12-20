@@ -1,0 +1,97 @@
+/* All strings are rendered from the current snapshot when the CIC changes language. */
+#define T(es,en) (spanish?(es):(en))
+#define DASH "\xe2\x80\x94"
+static const char *clutch_label(int value,int fault)
+{
+    static const char *es[]={"Sin estado","Iniciando","Listo","Calibrando",
+      "Fallo con posición conocida","Fallo sin posición","Sin datos","Inválido",
+      "Sin error","Desactivado temporalmente","Emergencia","Desactivado",
+      "Control autónomo","Error de precisión","Sin datos","Inválido"};
+    static const char *en[]={"Unknown","Starting","Ready","Calibrating",
+      "Fault, position known","Fault, position unknown","Unknown","Invalid",
+      "No fault","Temporarily disabled","Emergency mode","Disabled",
+      "Independent control","Position error","Unknown","Invalid"};
+    int code=fault?value>>4:value&15;
+    if(value<0) return DASH;
+    if(code>7) code=6;
+    if(fault) code+=8;
+    return spanish?es[code]:en[code];
+}
+
+static const char *drive_label(void)
+{
+    if(current.lmv==1) return T("Activado","Enabled");
+    if(current.lmv==0) return T("Desactivado","Disabled");
+    if(current.clutch>=0) return clutch_label(current.clutch,current.clutch>=16);
+    return busy?T("Consultando...","Reading..."):DASH;
+}
+
+static int rows(void *p,char out[][CICFW_ROW_MAX],int max)
+{
+    int n=0,i;
+    unsigned long id;
+    const Vtg *v=&current.vtg;
+    time_t now=time(NULL);
+    (void)p;
+    pthread_mutex_lock(&lock);
+#define ROW(...) do { if(n<max) snprintf(out[n++],CICFW_ROW_MAX,__VA_ARGS__); } while(0)
+#define FIELD(k,label,fmt) do { if(v->valid&(1u<<(k))) { ROW("%s: " fmt,label,v->value[k]); } else { ROW("%s: " DASH,label); } } while(0)
+#define FLAG(k,label) ROW("%s: %s",label,!(v->valid&(1u<<(k)))?DASH:(v->value[k]?T("Sí","Yes"):"No"))
+    if(!details) {
+        ROW("xDrive: %s",drive_label());
+        if(speed<0 || now<speed_time || now-speed_time>3)
+            ROW("%s: " DASH,T("Velocidad","Speed"));
+        else ROW("%s: %d",T("Velocidad","Speed"),speed);
+        ROW("%s",!initialized?T("Cargando...","Loading..."):
+            monitoring?T("Detener seguimiento","Stop monitoring"):T("Iniciar seguimiento","Start monitoring"));
+        ROW("[%c] %s",automatic?'x':' ',T("Consultar al arrancar","Monitor at startup"));
+        if(current.fault_count<0) ROW("%s: " DASH,T("Averías","Faults"));
+        else ROW("%s: %d",T("Averías","Faults"),current.fault_count);
+        ROW("%s",T("Datos VTG","VTG details"));
+        if(save_error) ROW("%s",T("Error al guardar","Save failed"));
+    } else {
+        ROW("%s",T("Volver","Back"));
+        ROW("%s",busy?T("Actualizando...","Refreshing..."):T("Actualizar","Refresh"));
+        id=current.transfer_id;
+        if(!id) ROW("VTG: " DASH);
+        else ROW("VTG: %s %04lX",id==0x950?"VGSG90":id==0xd60?"VGSG70":id==0xf1480?"LMV_01":"",id);
+        if(current.dsc_id) ROW("DSC: %04lX",current.dsc_id);
+        if(id==0x950 || id==0xd60) {
+            ROW("%s: %s",T("Embrague","Clutch"),clutch_label(current.clutch,0));
+            ROW("%s: %s",T("Control","Control"),clutch_label(current.clutch,1));
+        }
+        if(id==0x950 || id==0xd60 || id==0xf1480) {
+            FIELD(TARGET,T("Par solicitado","Requested torque"),"%.0f Nm");
+            FIELD(ACTUAL,T("Par real","Actual torque"),"%.0f Nm");
+            if(id==0xf1480) {
+                FIELD(TARGET_Q,T("Calidad de consigna","Target qualifier"),"%.0f");
+                FIELD(ACTUAL_Q,T("Calidad de par","Torque qualifier"),"%.0f");
+                FIELD(ECU_STATE,T("Estado de unidad","ECU state"),"%.0f");
+                FLAG(PROTECTION,T("Protección","Protection"));
+                FLAG(EMERGENCY,T("Emergencia","Emergency mode"));
+                FLAG(POSITION_UNKNOWN,T("Posición desconocida","Position unknown"));
+                FIELD(CLUTCH_STAGE,T("Nivel de embrague","Clutch stage"),"%.0f");
+                FIELD(MOTOR_STAGE,T("Nivel de actuador","Actuator stage"),"%.0f");
+            } else {
+                FIELD(OIL_TEMP,T("Temperatura del aceite","Oil temperature"),"%.0f °C");
+                FIELD(MOTOR_TEMP,T("Temperatura del actuador","Actuator temperature"),"%.0f °C");
+                FIELD(CLUTCH_LOAD,T("Carga térmica del embrague","Clutch thermal load"),"%.0f %%");
+                FIELD(MOTOR_LOAD,T("Carga térmica del actuador","Actuator thermal load"),"%.0f %%");
+                FIELD(CURRENT,T("Corriente del actuador","Actuator current"),"%.1f A");
+                FIELD(ANGLE,T("Posición del actuador","Actuator position"),"%.2f°");
+                FIELD(SPEED,T("Velocidad VTG","VTG speed"),"%.1f km/h");
+                FIELD(RPM,T("Motor","Engine"),"%.0f rpm");
+            }
+            FIELD(VOLT_A,"KL30","%.2f V");
+            FIELD(VOLT_B,id==0xf1480?"KL30B":"KL30g","%.2f V");
+        }
+        if(v->faults<0) ROW("%s VTG: " DASH,T("Averías","Faults"));
+        else ROW("%s VTG: %d",T("Averías","Faults"),v->faults);
+        for(i=0;i<v->stored;i++) ROW("DTC %04lX   %s %02X",v->codes[i].code,T("Estado","Status"),v->codes[i].status);
+    }
+#undef ROW
+#undef FIELD
+#undef FLAG
+    pthread_mutex_unlock(&lock);
+    return n;
+}

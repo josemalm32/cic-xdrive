@@ -6,7 +6,7 @@
 
 BMW CIC HIGH &nbsp; · &nbsp; E & F series &nbsp; · &nbsp; QNX SH4
 
-[**Download v0.5.0**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.5.0/xdrive-diagnosis-0.5.0.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
+[**Download v0.6.0**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.6.0/xdrive-diagnosis-0.6.0.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
 
 </div>
 
@@ -14,44 +14,50 @@ Open **Vehicle Information → xDrive** to check the latest drivetrain status, f
 
 ## Inside iDrive
 
-The Spanish labels below match the native screen. This example shows a VGSG90 reporting a ready clutch and no clutch error.
+The screen follows the CIC language. Spanish uses the labels on the left and other CIC languages use English. These examples show a monitoring session with a ready VGSG clutch.
 
 ```text
- Información del vehículo  ›  xDrive
+ Información del vehículo › xDrive       Vehicle Information › xDrive
 
-    xDrive: estado del embrague
-    Velocidad HMI: 0
-  › Detener seguimiento
-    [x] Consultar al arrancar
-    Transfer: Lista / Sin error
-    Averias DSC: 0
-    Simular controles de xDrive
+   xDrive: Listo                           xDrive: Ready
+   Velocidad: 0                            Speed: 0
+   Detener seguimiento                     Stop monitoring
+   [x] Consultar al arrancar               [x] Monitor at startup
+   Averías: 0                              Faults: 0
+ › Datos VTG                             › VTG details
 ```
 
-| Row | What it tells you |
-| --- | --- |
-| **xDrive** | The LMV activation flag on supported UDS controllers, or a reference to the clutch status on VGSG70 and VGSG90. |
-| **Velocidad HMI** | The numeric speed sample supplied by the CIC. The page shows **sin datos recientes** when the sample expires. |
-| **Transfer** | On VGSG units, the first label describes the clutch state and the second describes the fault reported by the controller. |
-| **Averias DSC** | The fault count from the most recent DSC scan. Individual codes are available in the exported log. |
+The first row shows clutch status on VGSG70 and VGSG90 or the LMV activation flag on supported UDS controllers. Speed comes from the CIC. A dash replaces a missing or expired speed sample. **Faults** counts the codes reported by the DSC.
 
 ## Using iDrive
 
-| Select | Result |
-| --- | --- |
-| **Iniciar seguimiento** | Start a scan immediately. The next scan starts 60 seconds after the previous scan finishes. |
-| **Detener seguimiento** | Stop scheduled scans for this session. The saved startup preference stays intact. |
-| **[x] Consultar al arrancar** | Start monitoring now and each time CFW loads the module. Clear the checkbox to stop monitoring and turn off automatic scans. |
-| **Simular controles de xDrive** | Open a separate interactive preview of the drive controls. |
+| Spanish | English | Action |
+| --- | --- | --- |
+| Iniciar seguimiento | Start monitoring | Read immediately and schedule the next scan 60 seconds after completion. |
+| Detener seguimiento | Stop monitoring | Stop scheduled scans for this session and retain the startup preference. |
+| Consultar al arrancar | Monitor at startup | Enable monitoring now and on subsequent starts. Clear the checkbox to stop and save the change. |
+| Datos VTG | VTG details | Open a dedicated transfer case page and request a full snapshot. |
 
-### Control preview
+## VTG details
 
-The **DEMO** page uses a simulated stationary vehicle. Choose **Activar xDrive** or **Desactivar xDrive** to change the displayed mode. Press **Desactivar al arrancar** to toggle the example checkbox. **Volver al estado real** resets the preview and returns to the diagnostic page. Preview selections stay in memory and leave the vehicle and monitoring preferences unchanged.
+Select **Refresh** to request a new snapshot or **Back** to return to the six-row summary. Opening this page preserves your monitoring preference. When monitoring is active, each scheduled scan also updates the detail page while it is open.
+
+| Reading | VGSG70 and VGSG90 | LMV_01 |
+| --- | --- | --- |
+| Controller identification | VTG and DSC | VTG and DSC |
+| Torque | Requested and actual, Nm | Requested and actual, Nm, with signal qualifiers |
+| Clutch | Operating state, fault and thermal load | Clutch stage, protection and emergency mode |
+| Actuator | Current, position, temperature and thermal load | Actuator stage and position status |
+| Power supply | KL30 and KL30g | KL30 and KL30B |
+| Other readings | Oil temperature, VTG speed and engine rpm | Controller state |
+| Fault memory | Total and up to six codes with status | Total and up to six codes with status |
+
+A dash means no usable measurement was returned. The overview and VTG fault counts refer to separate control units.
 
 ## Installation
 
 1. Install the [CIC Plugin Framework](https://github.com/josemalm32/cic-plugin-framework) with background HMI subscriptions (0.8.12). Enable `REMOTE_HMI` on the CIC.
-2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.5.0/xdrive-diagnosis-0.5.0.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
+2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.6.0/xdrive-diagnosis-0.6.0.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
 3. Insert the drive and open **Settings → CFW → Install and manage apps**. Select **xDrive** and install or update it.
 4. Restart the CIC to refresh the BMW menu entry. Open **Vehicle Information → xDrive** and select **Iniciar seguimiento**.
 
@@ -75,7 +81,7 @@ The worker identifies the DSC and transfer case before choosing a decoder. The c
 | KWP | VGSG90 `0950` · VGSG70 `0D60` | Clutch state and fault from `STATUS_KUPPLUNG` |
 | UDS | DSC `0F1860` · `0F1BD0` · `0F2510` · `0F2850` | LMV function activation flag |
 
-For example, the VGSG response byte `0x02` appears as **Lista / Sin error**. The low nibble describes readiness and the high nibble describes the clutch fault. The DSC fault count comes from a separate request.
+For example, the VGSG response byte `0x02` produces **Ready** and **No fault** on the detail page. The low nibble describes readiness and the high nibble describes the clutch fault. The DSC fault count comes from a separate request.
 
 Use **CFW log export** to collect the request and response data, DSC fault codes and the first three samples of each HMI signal. The module subscribes to speed, parking brake and speed lock. The [CFW subscription guide](https://github.com/josemalm32/cic-plugin-framework/blob/main/docs/sdk/hmi-data.md) describes how background delivery works.
 
@@ -92,11 +98,13 @@ python test.py
 python build.py
 ```
 
-Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.5.0.zip`.
+Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.6.0.zip`.
 
 | Source | Responsibility |
 | --- | --- |
-| [module.c](module.c) | Native iDrive rows, HMI events, monitoring timer, preferences and preview |
+| [module.c](module.c) | HMI events, background worker, monitoring timer and preferences |
+| [screen.h](screen.h) | English and Spanish iDrive pages |
+| [vtg.h](vtg.h) | Transfer case measurement decoding and unit conversions |
 | [scan.h](scan.h) | Controller identification, clutch decoding and fault retrieval |
 | [plugin.ini](plugin.ini) | CFW menu registration and module startup |
 | [test.py](test.py) | Desktop tests for the simulator, diagnostic parser and native screen |

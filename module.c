@@ -40,7 +40,7 @@ static int load_auto(void)
     return enabled;
 }
 static Snapshot current;
-static int preview,preview_off,preview_auto;
+static int details,queued,spanish=1;
 static int speed=-1;
 static time_t speed_time;
 
@@ -61,7 +61,26 @@ static int32_t event(void *self,uint32_t kind,uint32_t id,const void *parcel)
     int n,i,pos,first;
     char line[64];
     (void)self;
-    if(kind!=CICFW_MOD_EV_DATA_UPDATE || id<231 || id>233) return 0;
+    if(kind==CICFW_MOD_EV_BACK_POLICY) return details?CICFW_BACK_PROVIDED:0;
+    if(kind!=CICFW_MOD_EV_DATA_UPDATE) return 0;
+    if(id==238) {
+        unsigned lang=0;
+        n=parcel && host->parcel_bytes ? host->parcel_bytes(host->ctx,parcel,buf,sizeof buf) : -1;
+        if(n<4 || n>12 || n%2) return 0;
+        if((n==4 || n==6) && !buf[n-4] && !buf[n-3] && !buf[n-2] && buf[n-1]<48)
+            lang=buf[n-1];
+        else for(i=2;i<n;i+=2) {
+            if(!buf[i] && !buf[i+1]) continue;
+            if(buf[i] || buf[i+1]<'0' || buf[i+1]>'9') return 0;
+            lang=lang*10+buf[i+1]-'0';
+        }
+        if(!lang || lang>=48) return 0;
+        pthread_mutex_lock(&lock);
+        spanish=lang==4;
+        pthread_mutex_unlock(&lock);
+        return 1;
+    }
+    if(id<231 || id>233) return 0;
     index=id-231;
     n=parcel && host->parcel_bytes ? host->parcel_bytes(host->ctx,parcel,buf,sizeof buf) : -1;
     pos=snprintf(line,sizeof line,"%s HMI: ",names[index]);
@@ -91,12 +110,13 @@ static void *worker(void *unused)
     BdTransport t;
     Snapshot next;
     struct timespec deadline={0,0};
-    int saved,rc;
+    int saved,rc,full;
     int initial=load_auto();
     (void)unused;
     bd_moip_transport(&t);
     pthread_mutex_lock(&lock);
-    monitoring=automatic=busy=initial;
+    monitoring=automatic=initial;
+    busy=busy || initial;
     initialized=1;
     pthread_mutex_unlock(&lock);
     if(host->refresh) host->refresh(host->ctx);
@@ -128,13 +148,15 @@ static void *worker(void *unused)
             continue;
         }
         if(closing) break;
+        full=details;
         pthread_mutex_unlock(&lock);
-        scan(&t,record,&next);
+        scan(&t,record,&next,full);
         pthread_mutex_lock(&lock);
         clock_gettime(CLOCK_REALTIME,&deadline);
         deadline.tv_sec+=60;
         current=next;
-        busy=0;
+        busy=queued && details;
+        queued=0;
         if(closing) continue;
         pthread_mutex_unlock(&lock);
         if(host->refresh) host->refresh(host->ctx);
@@ -148,7 +170,7 @@ static int start(const CicFwHostV1 *h,void **self)
     if(!h || h->abi_major!=CICFW_MODULE_ABI_MAJOR || !h->log) return -1;
     host=h;
     memset(samples,0,sizeof samples);
-    preview=preview_off=preview_auto=0;
+    details=queued=0;
     speed=-1;
     *self=&current;
     closing=monitoring=automatic=dirty=save_error=0;
@@ -158,9 +180,8 @@ static int start(const CicFwHostV1 *h,void **self)
         snprintf(preference,sizeof preference,"%s/monitor.cfg",h->data_dir);
     initialized=busy=0;
     memset(&current,0,sizeof current);
-    current.lmv=current.clutch=-1;
-    strcpy(current.dsc,"DSC pendiente de lectura");
-    record("xDrive Diagnosis 0.5.0 read-only");
+    current.lmv=current.clutch=current.fault_count=current.vtg.faults=-1;
+    record("xDrive Diagnosis 0.6.0 read-only");
     return pthread_create(&thread,NULL,worker,NULL)?-1:0;
 }
 static void stop(void *p)
@@ -172,63 +193,20 @@ static void stop(void *p)
     pthread_mutex_unlock(&lock);
     pthread_join(thread,NULL);
 }
-static const char *drive_label(void)
-{
-    if(current.lmv==1) return "xDrive: activado";
-    if(current.lmv==0) return "xDrive: desactivado";
-    if(current.clutch>=0) return "xDrive: estado del embrague";
-    return busy?"xDrive: consultando...":"xDrive: sin lectura";
-}
-
-static int rows(void *p,char out[][CICFW_ROW_MAX],int max)
-{
-    int i,count=7;
-    char velocity[64],transfer[64];
-    const char *labels[7];
-    time_t now=time(NULL);
-    (void)p;
-    pthread_mutex_lock(&lock);
-    if(preview) {
-        labels[0]=preview_off?"DEMO | xDrive desactivado":"DEMO | xDrive activado";
-        labels[1]="Velocidad simulada: 0 km/h";
-        labels[2]="Activar xDrive";
-        labels[3]="Desactivar xDrive";
-        labels[4]=preview_auto?"[x] Desactivar al arrancar":"[ ] Desactivar al arrancar";
-        labels[5]="Transfer simulada: OK";
-        labels[6]="Volver al estado real";
-    } else {
-        labels[0]=drive_label();
-        if(speed<0 || now<speed_time || now-speed_time>3)
-            strcpy(velocity,"Velocidad: sin datos recientes");
-        else if(!speed) strcpy(velocity,"Velocidad HMI: 0");
-        else snprintf(velocity,sizeof velocity,"Velocidad HMI: %d",speed);
-        labels[1]=velocity;
-        labels[2]=monitoring?"Detener seguimiento":"Iniciar seguimiento";
-        labels[3]=automatic?"[x] Consultar al arrancar":"[ ] Consultar al arrancar";
-        if(!initialized) labels[2]="Cargando preferencias...";
-        if(current.clutch>=0)
-            snprintf(transfer,sizeof transfer,"Transfer: %.52s",current.state+5);
-        else strcpy(transfer,current.transfer_id?"Transfer: identificada":"Transfer: sin lectura");
-        labels[4]=transfer;
-        labels[5]=save_error?"Error al guardar preferencia":
-            (busy?"Actualizando...":(current.faults[0]?current.faults:"DSC: sin lectura"));
-        labels[6]="Simular controles de xDrive";
-    }
-    for(i=0;i<max && i<count;i++) snprintf(out[i],CICFW_ROW_MAX,"%s",labels[i]);
-    pthread_mutex_unlock(&lock);
-    return i;
-}
+#include "screen.h"
 
 static int choose(void *p,int row)
 {
     (void)p;
     pthread_mutex_lock(&lock);
-    if(row==6) {
-        preview=!preview;
-        preview_off=preview_auto=0;
-    } else if(preview) {
-        if(row==2 || row==3) preview_off=(row==3);
-        if(row==4) preview_auto=!preview_auto;
+    if(details) {
+        if(row==0) { details=0; queued=0; }
+        else if(row==1 && !busy) { busy=1; pthread_cond_signal(&wake); }
+    } else if(row==5 && !closing) {
+        details=1;
+        queued=busy;
+        busy=1;
+        pthread_cond_signal(&wake);
     } else if(initialized && !closing && (row==2 || row==3)) {
         if(row==3) {
             automatic=!automatic;
@@ -243,6 +221,6 @@ static int choose(void *p,int row)
 }
 static const CicFwDataModuleV1 api={
     {CICFW_MODULE_ABI_MAJOR,sizeof(CicFwDataModuleV1),start,stop,rows,choose,event},
-    CICFW_DATA_SPEED|CICFW_DATA_PARKINGBRAKE|CICFW_DATA_SPEEDLOCK
+    CICFW_DATA_SPEED|CICFW_DATA_PARKINGBRAKE|CICFW_DATA_SPEEDLOCK|CICFW_DATA_LANGUAGE
 };
 const CicFwModuleV1 *cicfw_module_query(void) { return &api.base; }
