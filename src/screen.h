@@ -41,20 +41,6 @@ static const char *service_label(void)
     }
 }
 
-static const char *lmv_label(void)
-{
-    switch(lmv_result) {
-    case LMV_OK: return T("xDrive cambiado hasta apagar contacto","xDrive changed until ignition off");
-    case LMV_SAME: return T("Ya estaba en ese estado","Already in that state");
-    case LMV_STOPPED: return T("Cancelado: velocidad distinta de cero","Cancelled: vehicle moving");
-    case LMV_REJECTED: return T("La centralita rechazó la orden","Controller rejected the request");
-    case LMV_FAILED: return T("No se pudo enviar la orden","Request failed");
-    case LMV_UNVERIFIED: return T("Orden enviada, sin verificar","Sent, not verified");
-    case LMV_UNSUPPORTED: return T("No disponible en este vehículo","Not available on this vehicle");
-    default: return "";
-    }
-}
-
 static int rows(void *p,char out[][CICFW_ROW_MAX],int max)
 {
     int n=0,i;
@@ -76,7 +62,6 @@ static int rows(void *p,char out[][CICFW_ROW_MAX],int max)
         ROW("%s",T("Volver","Back"));
         ROW("%s",busy?T("Leyendo...","Reading..."):T("Actualizar","Refresh"));
         if(busy || current.fault_count<=0) ROW("%s",T("Borrado no disponible","Clear unavailable"));
-        else if(monitoring) ROW("%s",T("Detén el seguimiento para borrar","Stop monitoring before clearing"));
         else if(!stopped(now)) ROW("%s",T("Se requiere velocidad cero","Zero speed required"));
         else ROW("%s",T("Borrar averías del DSC...","Clear DSC faults..."));
         if(result!=CLEAR_NONE) ROW("%s",service_label());
@@ -91,17 +76,12 @@ static int rows(void *p,char out[][CICFW_ROW_MAX],int max)
         if(speed<0 || now<speed_time || now-speed_time>3)
             ROW("%s: " DASH,T("Velocidad","Speed"));
         else ROW("%s: %d",T("Velocidad","Speed"),speed);
-        ROW("%s",check_on?T("Activar xDrive · pendiente","Enable xDrive · pending"):T("Activar xDrive","Enable xDrive"));
-        ROW("%s",check_off?T("Desactivar xDrive · activo","Disable xDrive · active"):T("Desactivar xDrive","Disable xDrive"));
-        ROW("[%c] %s",automatic?'x':' ',T("Desactivar al arrancar · solicitud","Request disable at startup"));
-        ROW("%s",!initialized?T("Cargando...","Loading..."):
-            monitoring?T("Detener seguimiento","Stop monitoring"):T("Iniciar seguimiento","Start monitoring"));
+        ROW("%s",(check_off || current.lmv==0)?T("Activar xDrive","Enable xDrive"):T("Desactivar xDrive","Disable xDrive"));
+        ROW("[%c] %s",automatic?'x':' ',T("Desactivar al arrancar","Disable at startup"));
         if(current.fault_count<0) ROW("%s: " DASH,T("Averías","Faults"));
         else ROW("%s: %d",T("Averías","Faults"),current.fault_count);
         ROW("%s",T("Datos VTG","VTG details"));
-        if(check_off && !stopped(now)) ROW("%s",T("Esperando velocidad cero","Waiting for zero speed"));
-        if(lmv_result!=LMV_NONE) ROW("%s",lmv_label());
-        if(lmv_result==LMV_OK && result!=CLEAR_NONE) ROW("%s",service_label());
+        if((check_off || check_on) && !stopped(now)) ROW("%s",T("Esperando velocidad cero","Waiting for zero speed"));
         if(save_error) ROW("%s",T("Error al guardar","Save failed"));
     } else {
         ROW("%s",T("Volver","Back"));

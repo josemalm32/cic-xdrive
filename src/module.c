@@ -16,9 +16,8 @@ static char preference[512];
 static int fault_page,confirm_clear,clear_job,check_off,check_on;
 static int fault_offset,waiting_for_zero;
 static enum ClearResult result;
-static enum LmvResult lmv_result;
 static int e_state=-1;
-enum { ENABLE=2, DISABLE, AUTO, FOLLOW, FAULTS, VTG };
+enum { TOGGLE=2, AUTO, FAULTS, VTG };
 
 
 static int save_auto(int value)
@@ -66,11 +65,17 @@ static int at_rest(void)
     return ready;
 }
 
+/* The 60 s scan runs only while xDrive is disabled or a disable is wanted. */
+static void refresh_monitoring(void)
+{
+    monitoring=check_off || automatic || current.lmv==0;
+}
+
 static int service_ready(void)
 {
     int ready;
     pthread_mutex_lock(&lock);
-    ready=!closing && !monitoring && !check_off && stopped(time(NULL));
+    ready=!closing && stopped(time(NULL));
     pthread_mutex_unlock(&lock);
     return ready;
 }
@@ -213,9 +218,10 @@ static void *worker(void *unused)
     (void)unused;
     bd_moip_transport(&t);
     pthread_mutex_lock(&lock);
-    check_off=monitoring=automatic=initial;
+    check_off=automatic=initial;
+    refresh_monitoring();
     waiting_for_zero=initial && !stopped(time(NULL));
-    busy=busy || (initial && !waiting_for_zero);
+    busy=1;
     clock_gettime(CLOCK_REALTIME,&deadline);
     deadline.tv_sec+=60;
     initialized=1;
@@ -288,10 +294,8 @@ static void *worker(void *unused)
             if(lmv==LMV_OK) { int keep=next.lmv; outcome=auto_clear(&t,&next); next.lmv=keep; }
         }
         pthread_mutex_lock(&lock);
-        if(want>=0 && !service) {
-            lmv_result=lmv;
-            if(want==1) check_on=0;
-        }
+        if(want==1 && !service && lmv!=LMV_STOPPED && lmv!=LMV_FAILED) check_on=0;
+        refresh_monitoring();
         clock_gettime(CLOCK_REALTIME,&deadline);
         deadline.tv_sec+=60;
         current=next;
@@ -315,7 +319,6 @@ static int start(const CicFwHostV1 *h,void **self)
     details=queued=0;
     check_on=check_off=fault_page=confirm_clear=clear_job=fault_offset=0;
     result=CLEAR_NONE;
-    lmv_result=LMV_NONE;
     e_state=-1;
     speed=-1;
     *self=&current;
@@ -349,7 +352,7 @@ static int choose(void *p,int row)
     if(fault_page) {
         if(confirm_clear) {
             if(row==0 || row==4) confirm_clear=0;
-            if(row==4 && !busy && stopped(time(NULL)) && !monitoring) {
+            if(row==4 && !busy && stopped(time(NULL))) {
                 clear_job=busy=1;
                 result=CLEAR_WORKING;
             }
@@ -359,7 +362,7 @@ static int choose(void *p,int row)
         } else if(row==1 && !busy) {
             busy=1;
             result=CLEAR_NONE;
-        } else if(row==2 && !busy && !monitoring && current.fault_count>0 &&
+        } else if(row==2 && !busy && current.fault_count>0 &&
                   current.fault_count<=128 && stopped(time(NULL))) {
             confirm_clear=1;
         } else if(row==4 && current.fault_count>12) {
@@ -380,31 +383,30 @@ static int choose(void *p,int row)
         busy=1;
     } else if(initialized) {
         switch(row) {
-        case ENABLE:
-            lmv_result=LMV_NONE;
-            check_on=1;
-            check_off=monitoring=0;
+        case TOGGLE:
+            if(check_off || current.lmv==0) {
+                check_on=1;
+                check_off=0;
+            } else {
+                check_on=0;
+                check_off=1;
+                waiting_for_zero=!stopped(time(NULL));
+            }
             busy=1;
             break;
         case AUTO:
             automatic=!automatic;
             dirty=1;
-            if(!automatic) { check_on=check_off=monitoring=0; break; }
-            /* fall through */
-        case DISABLE:
-            lmv_result=LMV_NONE;
-            check_on=0;
-            check_off=monitoring=1;
-            waiting_for_zero=!stopped(time(NULL));
-            if(!waiting_for_zero) busy=1;
-            break;
-        case FOLLOW:
-            check_on=check_off=0;
-            monitoring=!monitoring;
-            if(monitoring) busy=1;
+            if(automatic) {
+                check_on=0;
+                check_off=1;
+                waiting_for_zero=!stopped(time(NULL));
+                busy=1;
+            }
             break;
         }
     }
+    refresh_monitoring();
     pthread_cond_signal(&wake);
 done:
     pthread_mutex_unlock(&lock);

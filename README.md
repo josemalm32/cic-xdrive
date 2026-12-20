@@ -14,51 +14,40 @@ Open **Vehicle Information → xDrive** to disable or enable xDrive for the curr
 
 ## Inside iDrive
 
-The screen follows the CIC language. Spanish uses the labels below and other CIC languages use English. The first example is the main page after xDrive was disabled and the DSC faults were cleared, with the hint rows the plugin adds after a write.
+The screen follows the CIC language. Spanish uses the labels below and other CIC languages use English.
 
 ```text
 Información del vehículo › xDrive
-┌──────────────────────────────────────────────────┐
-│ xDrive: Desactivado                              │
-│ Velocidad: 0                                     │
-│ Activar xDrive                                   │
-│ Desactivar xDrive · activo                       │
-│ [x] Desactivar al arrancar · solicitud           │
-│ Detener seguimiento                              │
-│ Averías: 0                                       │
-│ Datos VTG                                        │
-│ xDrive cambiado hasta apagar contacto            │
-│ Borrado verificado                               │
-└──────────────────────────────────────────────────┘
+┌──────────────────────────────────────────┐
+│ xDrive: Desactivado                      │
+│ Velocidad: 0                             │
+│ Activar xDrive                           │
+│ [x] Desactivar al arrancar               │
+│ Averías: 0                               │
+│ Datos VTG                                │
+└──────────────────────────────────────────┘
 ```
 
 ```text
 Vehicle Information › xDrive
-┌──────────────────────────────────────────────────┐
-│ xDrive: Disabled                                 │
-│ Speed: 0                                         │
-│ Enable xDrive                                    │
-│ Disable xDrive · active                          │
-│ [x] Request disable at startup                   │
-│ Stop monitoring                                  │
-│ Faults: 0                                        │
-│ VTG details                                      │
-│ xDrive changed until ignition off                │
-│ Clear verified                                   │
-└──────────────────────────────────────────────────┘
+┌──────────────────────────────────────────┐
+│ xDrive: Disabled                         │
+│ Speed: 0                                 │
+│ Enable xDrive                            │
+│ [x] Disable at startup                   │
+│ Faults: 0                                │
+│ VTG details                              │
+└──────────────────────────────────────────┘
 ```
 
-Rows 1 to 8 are always present, in this order. The last two lines appear only after a write. A line **Waiting for zero speed** appears while a disable is pending and the car is moving. The first row shows the xDrive state: **Enabled** or **Disabled** from the controller, or the clutch state on VGSG70 and VGSG90 before any write. Speed comes from the CIC, and a dash replaces a missing or expired sample. **Faults** counts the codes reported by the DSC.
+The plugin reads the controllers once at start. It keeps scanning every 60 seconds only while xDrive is disabled, a disable was pressed or **Disable at startup** is marked, so there is no monitoring switch. The first row shows **Enabled** or **Disabled** from the controller, or the clutch state on VGSG70 and VGSG90 before any write. Speed comes from the CIC, and a dash replaces a missing or expired sample. **Faults** counts the codes reported by the DSC. A line **Waiting for zero speed** appears while a change is pending and the car is moving.
 
 ## Using iDrive
 
 | Spanish | English | Action |
 | --- | --- | --- |
-| Activar xDrive | Enable xDrive | Stop the recurring disable and write xDrive back to active, once, at zero speed. |
-| Desactivar xDrive | Disable xDrive | Write xDrive off at zero speed, verify it and repeat the check every minute while active. |
-| Desactivar al arrancar | Request disable at startup | Save the request so every module start disables xDrive and begins checking. |
-| Iniciar seguimiento | Start monitoring | Read immediately and schedule the next scan 60 seconds after completion. |
-| Detener seguimiento | Stop monitoring | Stop scheduled scans for this session and retain the startup preference. |
+| Desactivar xDrive / Activar xDrive | Disable xDrive / Enable xDrive | One button. It shows the action that applies now, writes it at zero speed and verifies it. While a disable is active the plugin repeats it every minute until you press Enable. |
+| Desactivar al arrancar | Disable at startup | Save the preference so every module start disables xDrive and begins right away. |
 | Averías | Faults | Read the DSC fault list and open the manual service controls. |
 | Datos VTG | VTG details | Open a dedicated transfer case page and request a full snapshot. |
 
@@ -66,18 +55,18 @@ Only ignition on (KL15) is needed. The engine can stay off. A missing, expired o
 
 ## Disabling xDrive
 
-The change lasts for the current ignition cycle only. The controller drops it when the ignition goes off, so **Request disable at startup** applies it again on each start.
+The change lasts for the current ignition cycle only. The controller drops it when the ignition goes off, so **Disable at startup** applies it again on each start.
 
 | Series | Controller | Request | Confirmation |
 | --- | --- | --- | --- |
 | F | DSC `0F1860` · `0F1BD0` · `0F2510` · `0F2850` | UDS `2E DB E1 00` off, `01` on (`LMV_FUNKTION`) | Read back `22 DB E1` |
 | E | DXC `0BC1` · `0BC5` · `0BC8` · `0BC9` · `0BCA` with a transfer case | KWP `31 20 01` clutch passive, `31 20 00` active (`STEUERN_KUPPLUNG`) | Reply `71 20 xx` |
 
-After a verified change the plugin waits two seconds, reads the DSC fault list and clears it without asking again. Codes go to the CFW log and no file is saved. A result line shows whether the controller accepted, rejected or could not verify each step. On E-series cars the plugin remembers the confirmed state for the session, because the controller has no read job for it.
+After a verified change the plugin waits two seconds, reads the DSC fault list and clears it without asking again. Codes go to the CFW log and no file is saved. The screen shows no result line. Check the CFW log for rejected or unverified writes. On E-series cars the plugin remembers the confirmed state for the session, because the controller has no read job for it.
 
 ## DSC fault memory
 
-**Clear DSC faults removes the entire fault memory of the DSC.** The clear that follows an xDrive change is automatic. This page offers the same operation by hand, with a confirmation step. Stop monitoring, park the vehicle and keep the ignition on.
+**Clear DSC faults removes the entire fault memory of the DSC.** The clear that follows an xDrive change is automatic. This page offers the same operation by hand, with a confirmation step. Park the vehicle and keep the ignition on.
 
 1. Open **Faults** and review the codes. Use **Next page** for lists longer than 12 entries.
 2. Select **Clear DSC faults** and review the scope. Choose **Cancel** to return or **Confirm clear** to proceed.
@@ -86,7 +75,7 @@ After a verified change the plugin waits two seconds, reads the DSC fault list a
 
 ## VTG details
 
-Select **Refresh** to request a new snapshot or **Back** to return to the overview. Opening this page preserves your monitoring preference. When monitoring is active, each scheduled scan also updates the detail page while it is open.
+Select **Refresh** to request a new snapshot or **Back** to return to the overview. Each scheduled scan also updates the detail page while it is open.
 
 | Reading | VGSG70 and VGSG90 | LMV_01 |
 | --- | --- | --- |
@@ -105,7 +94,7 @@ A dash means no usable measurement was returned. The overview and VTG fault coun
 1. Install the [CIC Plugin Framework](https://github.com/josemalm32/cic-plugin-framework) with background HMI subscriptions (0.8.12). Enable `REMOTE_HMI` on the CIC.
 2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.0/xdrive-diagnosis-0.8.0.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
 3. Insert the drive and open **Settings → CFW → Install and manage apps**. Select **xDrive** and install or update it.
-4. Restart the CIC to refresh the BMW menu entry. Open **Vehicle Information → xDrive** and select **Iniciar seguimiento**.
+4. Restart the CIC to refresh the BMW menu entry. Open **Vehicle Information → xDrive**. The first read starts on its own.
 
 ```text
 USB/
@@ -149,7 +138,7 @@ Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installat
 
 | Source | Responsibility |
 | --- | --- |
-| [src/module.c](src/module.c) | HMI events, background worker, monitoring timer and preferences |
+| [src/module.c](src/module.c) | HMI events, background worker, 60 second scan and preferences |
 | [src/screen.h](src/screen.h) | English and Spanish iDrive pages |
 | [src/vtg.h](src/vtg.h) | Transfer case measurement decoding and unit conversions |
 | [src/service.h](src/service.h) | xDrive on/off writes, automatic and manual DSC fault clearing |
