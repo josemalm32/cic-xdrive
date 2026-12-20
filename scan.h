@@ -3,6 +3,8 @@
 #include <string.h>
 
 typedef struct {
+    int lmv,clutch;
+    unsigned long transfer_id;
     char dsc[64], transfer[64], state[64], faults[64];
 } Snapshot;
 typedef void (*Logger)(const char *);
@@ -52,6 +54,8 @@ static void scan(BdTransport *t, Logger log, Snapshot *s)
     unsigned total;
     char line[80];
     strcpy(s->dsc,"DSC sin respuesta");
+    s->lmv=s->clutch=-1;
+    s->transfer_id=0;
     strcpy(s->transfer,"Transfer sin identificar");
     strcpy(s->state,"Estado desconocido");
     strcpy(s->faults,"Averias DSC sin leer");
@@ -65,15 +69,20 @@ static void scan(BdTransport *t, Logger log, Snapshot *s)
     if(!id) goto done;
     snprintf(s->dsc,64,"DSC %s %04lX",uds?"UDS":"KWP",id);
     vg=identify(t,log,0x19,uds);
+    s->transfer_id=vg;
     if(vg) snprintf(s->transfer,64,"Transfer %04lX",vg);
     if(uds && (id==0xf1860 || id==0xf1bd0 || id==0xf2510 || id==0xf2850)) {
         n=request(t,log,0x29,lmv,sizeof lmv,r);
-        if(n==4 && !memcmp(r,"\x62\xdb\xe1",3) && r[3]<=1)
+        if(n==4 && !memcmp(r,"\x62\xdb\xe1",3) && r[3]<=1) {
+            s->lmv=r[3];
             strcpy(s->state,r[3]?"Funcion LMV activa":"Funcion LMV inactiva");
+        }
     } else if(!uds && (vg==0x0950 || vg==0x0d60)) {
         n=request(t,log,0x19,clutch,sizeof clutch,r);
-        if(n>=3 && r[0]==0x61 && r[1]==1)
+        if(n>=3 && r[0]==0x61 && r[1]==1) {
+            s->clutch=r[2];
             clutch_status(s->state,r[2]);
+        }
     }
     n=request(t,log,0x29,uds?BD_REQ_UDS_DTC:BD_REQ_KWP_DTC,uds?3:4,r);
     count=uds?bd_dtc_uds(r,n,codes,128,&total):bd_dtc_kwp(r,n,codes,128,&total);

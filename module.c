@@ -40,7 +40,17 @@ static int load_auto(void)
     return enabled;
 }
 static Snapshot current;
-static char signals[3][64];
+static int preview,preview_off,preview_auto;
+static int speed=-1;
+static time_t speed_time;
+
+static int speed_value(const unsigned char *buf,int n)
+{
+    if(n!=4 && n!=6) return -1;
+    buf+=n-4;
+    if(buf[0] || buf[1] || buf[2]>1) return -1;
+    return (buf[2]*256+buf[3]<=400)?buf[2]*256+buf[3]:-1;
+}
 static const char *names[]={"Velocidad","Freno estacion.","Speedlock"};
 static unsigned samples[3];
 
@@ -61,7 +71,14 @@ static int32_t event(void *self,uint32_t kind,uint32_t id,const void *parcel)
     first=samples[index]==0;
     if(samples[index]<4) ++samples[index];
     i=samples[index];
-    strcpy(signals[index],line);
+    if(index==0) {
+        int value=speed_value(buf,n);
+        time_t now=time(NULL);
+        first=first || now!=speed_time || (value<0)!=(speed<0);
+        if(speed<0 && value>=0) pthread_cond_signal(&wake);
+        speed=value;
+        speed_time=now;
+    }
     pthread_mutex_unlock(&lock);
     if(i<=3) host->log(host->ctx,line);
     if(first && host->refresh) host->refresh(host->ctx);
@@ -95,7 +112,18 @@ static void *worker(void *unused)
             if(dirty) continue;
         }
         if(!closing && !busy) {
-            if(!monitoring) pthread_cond_wait(&wake,&lock);
+            if(speed>=0 && (!monitoring || speed_time+4<deadline.tv_sec)) {
+                struct timespec expiry;
+                expiry.tv_sec=speed_time+4;
+                expiry.tv_nsec=0;
+                if(pthread_cond_timedwait(&wake,&lock,&expiry)==ETIMEDOUT &&
+                   speed>=0 && time(NULL)>=speed_time+4) {
+                    speed=-1;
+                    pthread_mutex_unlock(&lock);
+                    if(host->refresh) host->refresh(host->ctx);
+                    pthread_mutex_lock(&lock);
+                }
+            } else if(!monitoring) pthread_cond_wait(&wake,&lock);
             else if(pthread_cond_timedwait(&wake,&lock,&deadline)==ETIMEDOUT && monitoring) busy=1;
             continue;
         }
@@ -117,11 +145,11 @@ static void *worker(void *unused)
 }
 static int start(const CicFwHostV1 *h,void **self)
 {
-    int i;
     if(!h || h->abi_major!=CICFW_MODULE_ABI_MAJOR || !h->log) return -1;
     host=h;
     memset(samples,0,sizeof samples);
-    for(i=0;i<3;i++) snprintf(signals[i],64,"%s HMI: sin datos",names[i]);
+    preview=preview_off=preview_auto=0;
+    speed=-1;
     *self=&current;
     closing=monitoring=automatic=dirty=save_error=0;
     preference[0]=0;
@@ -130,8 +158,9 @@ static int start(const CicFwHostV1 *h,void **self)
         snprintf(preference,sizeof preference,"%s/monitor.cfg",h->data_dir);
     initialized=busy=0;
     memset(&current,0,sizeof current);
+    current.lmv=current.clutch=-1;
     strcpy(current.dsc,"DSC pendiente de lectura");
-    record("xDrive Diagnosis 0.4.0 read-only");
+    record("xDrive Diagnosis 0.5.0 read-only");
     return pthread_create(&thread,NULL,worker,NULL)?-1:0;
 }
 static void stop(void *p)
@@ -143,28 +172,65 @@ static void stop(void *p)
     pthread_mutex_unlock(&lock);
     pthread_join(thread,NULL);
 }
+static const char *drive_label(void)
+{
+    if(current.lmv==1) return "xDrive: activado";
+    if(current.lmv==0) return "xDrive: desactivado";
+    if(current.clutch>=0) return "xDrive: estado del embrague";
+    return busy?"xDrive: consultando...":"xDrive: sin lectura";
+}
+
 static int rows(void *p,char out[][CICFW_ROW_MAX],int max)
 {
-    int i;
-    const char *labels[]={NULL,NULL,current.dsc,current.transfer,
-                          current.state,current.faults,signals[0],signals[1],signals[2],"Solo lectura"};
+    int i,count=7;
+    char velocity[64],transfer[64];
+    const char *labels[7];
+    time_t now=time(NULL);
     (void)p;
     pthread_mutex_lock(&lock);
-    labels[0]=monitoring?"Detener seguimiento":"Leer ahora y repetir cada minuto";
-    labels[1]=automatic?"[x] Leer al arrancar y cada minuto":"[ ] Leer al arrancar y cada minuto";
-    if(save_error) labels[9]="Error al guardar preferencia";
-    if(!initialized) labels[0]="Cargando preferencias...";
-    if(busy) labels[2]="Leyendo DSC y transfer...";
-    for(i=0;i<max && i<10;i++) snprintf(out[i],CICFW_ROW_MAX,"%s",labels[i]);
+    if(preview) {
+        labels[0]=preview_off?"DEMO | xDrive desactivado":"DEMO | xDrive activado";
+        labels[1]="Velocidad simulada: 0 km/h";
+        labels[2]="Activar xDrive";
+        labels[3]="Desactivar xDrive";
+        labels[4]=preview_auto?"[x] Desactivar al arrancar":"[ ] Desactivar al arrancar";
+        labels[5]="Transfer simulada: OK";
+        labels[6]="Volver al estado real";
+    } else {
+        labels[0]=drive_label();
+        if(speed<0 || now<speed_time || now-speed_time>3)
+            strcpy(velocity,"Velocidad: sin datos recientes");
+        else if(!speed) strcpy(velocity,"Velocidad HMI: 0");
+        else snprintf(velocity,sizeof velocity,"Velocidad HMI: %d",speed);
+        labels[1]=velocity;
+        labels[2]=monitoring?"Detener seguimiento":"Iniciar seguimiento";
+        labels[3]=automatic?"[x] Consultar al arrancar":"[ ] Consultar al arrancar";
+        if(!initialized) labels[2]="Cargando preferencias...";
+        if(current.clutch>=0)
+            snprintf(transfer,sizeof transfer,"Transfer: %.52s",current.state+5);
+        else strcpy(transfer,current.transfer_id?"Transfer: identificada":"Transfer: sin lectura");
+        labels[4]=transfer;
+        labels[5]=save_error?"Error al guardar preferencia":
+            (busy?"Actualizando...":(current.faults[0]?current.faults:"DSC: sin lectura"));
+        labels[6]="Simular controles de xDrive";
+    }
+    for(i=0;i<max && i<count;i++) snprintf(out[i],CICFW_ROW_MAX,"%s",labels[i]);
     pthread_mutex_unlock(&lock);
     return i;
 }
+
 static int choose(void *p,int row)
 {
     (void)p;
     pthread_mutex_lock(&lock);
-    if(initialized && !closing && (row==0 || row==1)) {
-        if(row==1) {
+    if(row==6) {
+        preview=!preview;
+        preview_off=preview_auto=0;
+    } else if(preview) {
+        if(row==2 || row==3) preview_off=(row==3);
+        if(row==4) preview_auto=!preview_auto;
+    } else if(initialized && !closing && (row==2 || row==3)) {
+        if(row==3) {
             automatic=!automatic;
             dirty=1;
             monitoring=automatic;
