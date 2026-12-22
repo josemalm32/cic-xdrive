@@ -36,7 +36,7 @@ static int query(void *ctx,unsigned addr,const unsigned char *q,unsigned len,
     return 0;
 }
 int main(void){
-    BdTransport t={begin,query,end,NULL,NULL};
+    BdTransport t={begin,query,end,NULL,NULL,NULL};
     Snapshot s={0},fresh;
     enum ClearResult expected[]={CLEAR_DONE,CLEAR_STOPPED,CLEAR_NO_REPORT,
         CLEAR_FAILED,CLEAR_UNVERIFIED,CLEAR_CHANGED,CLEAR_REMAINING};

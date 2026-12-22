@@ -17,7 +17,7 @@ for src in [Path("src/module.c"),bd/"src/proto.c",bd/"src/transport_moip.c",bd/"
 tool.run("ntosh-gcc-3.3.5",[*cc,*objs,"-shared","-Wl,-z,defs","-lsocket","-o",so])
 data=so.read_bytes()
 assert data[:6]==b"\x7fELF\x01\x01" and data[16:20]==bytes([3,0,42,0])
-with zipfile.ZipFile("out/xdrive-diagnosis-0.8.0.zip","w") as z:
+with zipfile.ZipFile("out/xdrive-diagnosis-0.8.1.zip","w") as z:
     z.write(so,"cic-xdrive/xdrive.so")
     z.write("plugin.ini","cic-xdrive/plugin.ini")
     z.write("LICENSE.md","cic-xdrive/LICENSE.md")

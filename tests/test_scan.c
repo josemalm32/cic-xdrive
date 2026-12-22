@@ -32,7 +32,7 @@ static int query(void *ctx,unsigned addr,const unsigned char *q,unsigned len,
     return 0;
 }
 int main(void){
-    BdTransport t={begin,query,end,NULL,NULL};
+    BdTransport t={begin,query,end,NULL,NULL,NULL};
     Snapshot s;
     for(mode=0;mode<=4;mode++){
         scan(&t,record,&s,0);

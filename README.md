@@ -6,7 +6,7 @@
 
 BMW CIC HIGH &nbsp; · &nbsp; E & F series &nbsp; · &nbsp; QNX SH4
 
-[**Download v0.8.0**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.0/xdrive-diagnosis-0.8.0.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
+[**Download v0.8.1**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.1/xdrive-diagnosis-0.8.1.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
 
 </div>
 
@@ -92,7 +92,7 @@ A dash means no usable measurement was returned. The overview and VTG fault coun
 ## Installation
 
 1. Install the [CIC Plugin Framework](https://github.com/josemalm32/cic-plugin-framework) with background HMI subscriptions (0.8.12). Enable `REMOTE_HMI` on the CIC.
-2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.0/xdrive-diagnosis-0.8.0.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
+2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.1/xdrive-diagnosis-0.8.1.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
 3. Insert the drive and open **Settings → CFW → Install and manage apps**. Select **xDrive** and install or update it.
 4. Restart the CIC to refresh the BMW menu entry. Open **Vehicle Information → xDrive**. The first read starts on its own.
 
@@ -119,7 +119,7 @@ The worker identifies the DSC and transfer case before choosing a decoder. The c
 
 For example, the VGSG response byte `0x02` produces **Ready** and **No fault** on the detail page. The low nibble describes readiness and the high nibble describes the clutch fault. The DSC fault count comes from a separate request.
 
-Use **CFW log export** to collect the request and response data, DSC fault codes and the first three samples of each HMI signal. The module subscribes to speed, parking brake and speed lock. The [CFW subscription guide](https://github.com/josemalm32/cic-plugin-framework/blob/main/docs/sdk/hmi-data.md) describes how background delivery works.
+Use **CFW log export** to collect the request and response data, DSC fault codes and the first three samples of each HMI signal. The module subscribes to speed, parking brake and speed lock. The [CFW subscription guide](https://github.com/josemalm32/cic-plugin-framework/blob/main/docs/develop/hmi-data.md) describes how background delivery works.
 
 ## Building from source
 
@@ -134,7 +134,7 @@ python tests/run.py
 python build.py
 ```
 
-Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.8.0.zip`.
+Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.8.1.zip`.
 
 | Source | Responsibility |
 | --- | --- |

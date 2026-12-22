@@ -82,7 +82,9 @@ static void scan(BdTransport *t, Logger log, Snapshot *s,int details)
     s->fault_count=s->vtg.faults=-1;
     s->lmv=s->clutch=-1;
     s->transfer_id=0;
-    if(t->open(t->ctx,0)) {
+    n=t->open(t->ctx,0);
+    if(t->status && t->status(t->ctx)[0]) log(t->status(t->ctx));
+    if(n) {
         log("MOIP unavailable");
         return;
     }

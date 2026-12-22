@@ -35,7 +35,7 @@ static int query(void *ctx,unsigned addr,const unsigned char *q,unsigned len,
 }
 int main(void){
     (void)scan;(void)service_clear;
-    BdTransport t={begin,query,end,NULL,NULL};
+    BdTransport t={begin,query,end,NULL,NULL,NULL};
     Snapshot s={0};
     enum LmvResult expected[]={LMV_OK,LMV_STOPPED,LMV_REJECTED,LMV_FAILED,LMV_UNVERIFIED,LMV_UNVERIFIED};
     int now;
