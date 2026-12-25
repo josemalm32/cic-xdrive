@@ -10,12 +10,50 @@ static int read_sample(void *ctx,const void *parcel,unsigned char *buf,unsigned 
     memcpy(buf,parcel,4);
     return 4;
 }
+/* The parcels of a real CIC: model id, then the value. */
+static int real_len;
+static int real_sample(void *ctx,const void *parcel,unsigned char *buf,unsigned cap){
+    (void)ctx;
+    assert(cap>=(unsigned)real_len);
+    memcpy(buf,parcel,real_len);
+    return real_len;
+}
+static void send(unsigned id,const void *data,int n){
+    real_len=n;
+    assert(event(NULL,2,id,data));
+}
+static void real_parcels(CicFwHostV1 *h){
+    h->parcel_bytes=real_sample;
+    initialized=1;
+    speed=speedlock=-1;
+    busy=0;
+    check_off=waiting_for_zero=1;
+    send(231,"\0\0\0\xe7\0\0\0\x32",8);
+    assert(speed==50 && waiting_for_zero && !busy && !stopped(time(NULL)));
+    send(231,"\0\0\0\xe8\0\0\0\0",8);
+    assert(speed==-1 && !busy);
+    send(231,"\0\0\0\xe7\x42\x48\0\0",8);
+    assert(speed==-1 && !busy);
+    send(233,"\0\0\0\xe9\1",5);
+    send(231,"\0\0\0\xe7\0\0\0\0",8);
+    assert(speed==0 && !stopped(time(NULL)) && waiting_for_zero && !busy);
+    send(233,"\0\0\0\xe9\0",5);
+    send(231,"\0\0\0\xe7\0\0\0\0",8);
+    assert(stopped(time(NULL)) && !waiting_for_zero && busy);
+    assert(!stopped(time(NULL)+4));
+    speed=speedlock=-1;
+    busy=check_off=waiting_for_zero=0;
+    memset(samples,0,sizeof samples);
+    h->parcel_bytes=read_sample;
+}
 int main(void){
     CicFwHostV1 h={0};
     unsigned id;
     char list[32][CICFW_ROW_MAX];
     h.log=capture;h.refresh=refresh;h.parcel_bytes=read_sample;
     host=&h;
+    real_parcels(&h);
+    logs=refreshes=0;
     assert(api.data_mask==(14|CICFW_DATA_LANGUAGE));
     for(id=231;id<=233;id++){
         assert(event(NULL,2,id,"ABCD"));

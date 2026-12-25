@@ -88,11 +88,15 @@ static int rows(void *p,char out[][CICFW_ROW_MAX],int max)
         ROW("%s",busy?T("Actualizando...","Refreshing..."):T("Actualizar","Refresh"));
         id=current.transfer_id;
         if(!id) ROW("VTG: " DASH);
-        else ROW("VTG: %s %04lX",id==0x950?"VGSG90":id==0xd60?"VGSG70":id==0xf1480?"LMV_01":"",id);
+        else ROW("VTG: %s %04lX",id==0x950?"VGSG90":id==0xd60?"VGSG70":id==0x1230?"LMV_84":id==0xf1480?"LMV_01":"",id);
         if(current.dsc_id) ROW("DSC: %04lX",current.dsc_id);
-        if(id==0x950 || id==0xd60) {
+        if(id==0x950 || id==0xd60 || id==0x1230) {
             ROW("%s: %s",T("Embrague","Clutch"),clutch_label(current.clutch,0));
             ROW("%s: %s",T("Control","Control"),clutch_label(current.clutch,1));
+        }
+        if(id==0x1230) {
+            FIELD(TARGET,T("Par solicitado","Requested torque"),"%.0f Nm");
+            FIELD(ACTUAL,T("Par real","Actual torque"),"%.0f Nm");
         }
         if(id==0x950 || id==0xd60 || id==0xf1480) {
             FIELD(TARGET,T("Par solicitado","Requested torque"),"%.0f Nm");

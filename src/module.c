@@ -47,13 +47,15 @@ static int load_auto(void)
     return enabled;
 }
 static Snapshot current;
-static int details,queued,spanish=1;
-static int speed=-1;
+static int details,queued,hidden,spanish=1;
+static time_t torque_due;
+static int speed=-1,speedlock=-1,moving_logged;
 static time_t speed_time;
 
+/* Speedlock is a veto only: with it set, a zero speed is not trusted. */
 static int stopped(time_t now)
 {
-    return speed==0 && now>=speed_time && now-speed_time<=3;
+    return speed==0 && speedlock!=1 && now>=speed_time && now-speed_time<=3;
 }
 
 static int at_rest(void)
@@ -104,9 +106,11 @@ static int report(const Snapshot *s)
     return fclose(f)==0 && ok;
 }
 
+/* The CIC sends the model id (4 bytes) followed by the value (4 bytes). */
 static int speed_value(const unsigned char *buf,int n)
 {
-    if(n!=4 && n!=6) return -1;
+    if(n!=4 && n!=6 && n!=8) return -1;
+    if(n==8 && (buf[0] || buf[1] || buf[2] || buf[3]!=231)) return -1;
     buf+=n-4;
     if(buf[0] || buf[1] || buf[2]>1) return -1;
     return (buf[2]*256+buf[3]<=400)?buf[2]*256+buf[3]:-1;
@@ -121,9 +125,11 @@ static int32_t event(void *self,uint32_t kind,uint32_t id,const void *parcel)
     int n,i,pos,first;
     char line[64];
     (void)self;
-    if(kind==CICFW_MOD_EV_VISIBILITY && !id) {
+    if(kind==CICFW_MOD_EV_VISIBILITY) {
         pthread_mutex_lock(&lock);
-        confirm_clear=0;
+        hidden=!id;
+        if(hidden) confirm_clear=0;
+        pthread_cond_signal(&wake);
         pthread_mutex_unlock(&lock);
         return 0;
     }
@@ -162,13 +168,18 @@ static int32_t event(void *self,uint32_t kind,uint32_t id,const void *parcel)
         first=first || now!=speed_time || (value<0)!=(speed<0);
         if(speed<0 && value>=0) pthread_cond_signal(&wake);
         if(value!=0 && confirm_clear) { confirm_clear=0; first=1; }
-        if(value==0 && waiting_for_zero && check_off) {
+        if(value!=0 && !moving_logged) { moving_logged=1; i=1; }
+        if(value==0 && speedlock!=1 && waiting_for_zero && check_off) {
             waiting_for_zero=0;
             busy=1;
             pthread_cond_signal(&wake);
         }
         speed=value;
         speed_time=now;
+    } else if(index==2 && n==5 && !buf[0] && !buf[1] && !buf[2] && buf[3]==233 && buf[4]<=1) {
+        first=first || speedlock!=buf[4];
+        speedlock=buf[4];
+        if(speedlock==1) confirm_clear=0;
     }
     pthread_mutex_unlock(&lock);
     if(i<=3) host->log(host->ctx,line);
@@ -204,6 +215,28 @@ static enum ClearResult auto_clear(BdTransport *t,Snapshot *s)
     if(!ok) return CLEAR_FAILED;
     if(review.fault_count<=0) { *s=review; return CLEAR_DONE; }
     return service_clear(t,record,&review,s,at_rest,log_faults);
+}
+
+/* One torque reading in its own session, with a summary line in the log.
+ * The raw replies are logged as well. Returns 0 if the car was not reached. */
+static int torque_sample(BdTransport *t,Snapshot *s,const char *when)
+{
+    char line[160],target[16]="-",actual[16]="-";
+    int kmh;
+    if(!torque_known(s->transfer_id)) return 0;
+    if(t->open(t->ctx,0)) return 0;
+    read_torque(t,record,s);
+    t->close(t->ctx);
+    if(s->vtg.valid&(1u<<TARGET)) snprintf(target,sizeof target,"%.0f",s->vtg.value[TARGET]);
+    if(s->vtg.valid&(1u<<ACTUAL)) snprintf(actual,sizeof actual,"%.0f",s->vtg.value[ACTUAL]);
+    pthread_mutex_lock(&lock);
+    kmh=speed;
+    pthread_mutex_unlock(&lock);
+    snprintf(line,sizeof line,"Torque %s: VTG=%lX xDrive=%s target=%s actual=%s clutch=%02X speed=%d",
+             when,s->transfer_id,s->lmv==0?"off":s->lmv==1?"on":"unknown",target,actual,
+             s->clutch<0?0xff:(unsigned)s->clutch,kmh);
+    record(line);
+    return 1;
 }
 static void *worker(void *unused)
 {
@@ -243,6 +276,34 @@ static void *worker(void *unused)
             }
             if(dirty) continue;
         }
+        if(!closing && !busy && details && !hidden && torque_known(current.transfer_id)) {
+            /* The open VTG page follows the torque, also while driving. */
+            time_t clock=time(NULL);
+            struct timespec due;
+            if(monitoring && clock>=deadline.tv_sec) {
+                if(!check_off || stopped(clock)) { busy=1; continue; }
+                deadline.tv_sec=clock+60;
+            }
+            if(torque_due>clock+30) torque_due=clock;
+            if(clock<torque_due) {
+                due.tv_sec=torque_due;
+                due.tv_nsec=0;
+                pthread_cond_timedwait(&wake,&lock,&due);
+                continue;
+            }
+            next=current;
+            pthread_mutex_unlock(&lock);
+            full=torque_sample(&t,&next,"live");
+            pthread_mutex_lock(&lock);
+            if(full) current=next;
+            torque_due=time(NULL)+(full?3:30);
+            if(!closing) {
+                pthread_mutex_unlock(&lock);
+                if(host->refresh) host->refresh(host->ctx);
+                pthread_mutex_lock(&lock);
+            }
+            continue;
+        }
         if(!closing && !busy) {
             if(speed>=0 && (!monitoring || speed_time+4<deadline.tv_sec)) {
                 struct timespec expiry;
@@ -280,6 +341,8 @@ static void *worker(void *unused)
         else {
             scan(&t,record,&next,full);
             if(!next.uds && e_state>=0) next.lmv=e_state;
+            if(want>=0 && next.lmv!=want && at_rest() && (lmv_supported(&next) || dxc_supported(&next)))
+                torque_sample(&t,&next,"before");
             if(want>=0 && lmv_supported(&next)) {
                 if(next.lmv==want) lmv=LMV_SAME;
                 else if(next.lmv==!want) lmv=lmv_write(&t,record,&next,want,at_rest,&now);
@@ -291,7 +354,9 @@ static void *worker(void *unused)
                     if(lmv==LMV_OK) { e_state=now; next.lmv=now; }
                 }
             } else if(want>=0) lmv=LMV_UNSUPPORTED;
+            if(lmv==LMV_STOPPED) record("xDrive write deferred: no recent zero speed");
             if(lmv==LMV_OK) { int keep=next.lmv; outcome=auto_clear(&t,&next); next.lmv=keep; }
+            if(lmv==LMV_OK || lmv==LMV_UNVERIFIED) torque_sample(&t,&next,"after");
         }
         pthread_mutex_lock(&lock);
         if(want==1 && !service && lmv!=LMV_STOPPED && lmv!=LMV_FAILED) check_on=0;
@@ -316,11 +381,13 @@ static int start(const CicFwHostV1 *h,void **self)
     if(!h || h->abi_major!=CICFW_MODULE_ABI_MAJOR || !h->log) return -1;
     host=h;
     memset(samples,0,sizeof samples);
-    details=queued=0;
+    details=queued=hidden=0;
+    torque_due=0;
     check_on=check_off=fault_page=confirm_clear=clear_job=fault_offset=0;
     result=CLEAR_NONE;
     e_state=-1;
-    speed=-1;
+    speed=speedlock=-1;
+    moving_logged=0;
     *self=&current;
     closing=monitoring=automatic=dirty=save_error=0;
     preference[0]=0;
@@ -330,7 +397,7 @@ static int start(const CicFwHostV1 *h,void **self)
     initialized=busy=0;
     memset(&current,0,sizeof current);
     current.lmv=current.clutch=current.fault_count=current.vtg.faults=-1;
-    record("xDrive Diagnosis 0.8.1 LMV write + manual DSC service");
+    record("xDrive Diagnosis 0.8.2 LMV write + manual DSC service");
     return pthread_create(&thread,NULL,worker,NULL)?-1:0;
 }
 static void stop(void *p)

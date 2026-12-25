@@ -39,6 +39,45 @@ static unsigned long identify(BdTransport *t, Logger log, unsigned addr, int uds
     return bd_ident_kwp(r,n,&id,var)?0:id;
 }
 
+static int torque_known(unsigned long id)
+{
+    return id==0x950 || id==0xd60 || id==0x1230 || id==0xf1480;
+}
+
+/* LMV_84 (E84): 22 40 02/03 use the scale of the KWP readings, 22 40 04 is state + fault. */
+static int read_clutch_84(BdTransport *t,Logger log)
+{
+    static const unsigned char q[]={0x22,0x40,4};
+    unsigned char r[512];
+    int n=request(t,log,0x19,q,sizeof q,r);
+    if(n!=5 || memcmp(r,"\x62\x40\x04",3) || r[3]>7 || r[4]>7) return -1;
+    return r[4]*16+r[3];
+}
+
+/* Requested and actual front axle torque; a value without an answer is left invalid. */
+static void read_torque(BdTransport *t,Logger log,Snapshot *s)
+{
+    unsigned char q[3],r[512];
+    unsigned long id=s->transfer_id;
+    int i,n;
+    s->vtg.valid&=~((1u<<TARGET)|(1u<<ACTUAL)|(1u<<TARGET_Q)|(1u<<ACTUAL_Q));
+    if(!torque_known(id)) return;
+    for(i=0;i<2;i++) {
+        if(id==0x950 || id==0xd60) {
+            q[0]=0x21;q[1]=8+i;
+            n=request(t,log,0x19,q,2,r);
+            if(n>=2 && r[0]==0x61 && r[1]==q[1]) decode_e(&s->vtg,q[1],r+2,n-2);
+            continue;
+        }
+        q[0]=0x22;q[1]=0x40;q[2]=2+i;
+        n=request(t,log,0x19,q,3,r);
+        if(n<3 || r[0]!=0x62 || r[1]!=0x40 || r[2]!=q[2]) continue;
+        if(id==0xf1480) decode_f(&s->vtg,q[2],r+3,n-3);
+        else if(n==5) decode_e(&s->vtg,8+i,r+3,2);
+    }
+    if(id==0x1230) s->clutch=read_clutch_84(t,log);
+}
+
 static void read_vtg(BdTransport *t, Logger log, Snapshot *s,int uds)
 {
     static const unsigned char kwp[]={8,9,6,4,7,5,2,3,13,11,12};
@@ -54,6 +93,7 @@ static void read_vtg(BdTransport *t, Logger log, Snapshot *s,int uds)
         v->faults=(int)total;
         v->stored=count>6?6:count;
     }
+    if(!uds && s->transfer_id==0x1230) { read_torque(t,log,s); return; }
     if(uds ? s->transfer_id!=0xf1480 :
        (s->transfer_id!=0x950 && s->transfer_id!=0xd60)) return;
     for(i=0;i<(uds?sizeof did:sizeof kwp) && misses<2;i++) {
@@ -68,6 +108,12 @@ static void read_vtg(BdTransport *t, Logger log, Snapshot *s,int uds)
         if(!uds && n>=2 && r[0]==0x61 && r[1]==q[1])
             decode_e(v,q[1],r+2,n-2);
     }
+}
+
+/* DSC units with LMV_FUNKTION (DB E1) in their diagnosis file. */
+static int lmv_dsc(unsigned long id)
+{
+    return id==0xf1620 || id==0xf1860 || id==0xf1bd0 || id==0xf2510 || id==0xf2850;
 }
 
 static void scan(BdTransport *t, Logger log, Snapshot *s,int details)
@@ -96,7 +142,7 @@ static void scan(BdTransport *t, Logger log, Snapshot *s,int details)
     vg=identify(t,log,0x19,uds);
     if(!id && !vg) { uds=0; vg=identify(t,log,0x19,0); }
     s->transfer_id=vg;
-    if(uds && (id==0xf1860 || id==0xf1bd0 || id==0xf2510 || id==0xf2850)) {
+    if(uds && lmv_dsc(id)) {
         n=request(t,log,0x29,lmv,sizeof lmv,r);
         if(n==4 && !memcmp(r,"\x62\xdb\xe1",3) && r[3]<=1) {
             s->lmv=r[3];
@@ -106,7 +152,7 @@ static void scan(BdTransport *t, Logger log, Snapshot *s,int details)
         if(n>=3 && r[0]==0x61 && r[1]==1) {
             s->clutch=r[2];
         }
-    }
+    } else if(!uds && vg==0x1230 && !details) s->clutch=read_clutch_84(t,log);
     if(details) read_vtg(t,log,s,uds);
     if(!id) goto done;
     n=request(t,log,0x29,uds?BD_REQ_UDS_DTC:BD_REQ_KWP_DTC,uds?3:4,r);

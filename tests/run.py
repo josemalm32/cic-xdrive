@@ -2,7 +2,7 @@ from pathlib import Path
 import tempfile, subprocess
 root = Path(__file__).resolve().parent.parent
 fw = root.parent/"cic-plugin-framework"/"include"
-bd = root.parent/"cic-bmw-diagnostics"/"src"
+bd = root/"third_party"/"bmw-diagnostics"
 src = root/"src"
 tests = root/"tests"
 CASES = [
@@ -10,6 +10,7 @@ CASES = [
     ("test_scan.c", [src, bd], [bd/"proto.c"], []),
     ("test_event.c", [src, fw, bd], [bd/"proto.c"], ["-pthread"]),
     ("test_service.c", [src, bd], [bd/"proto.c"], []),
+    ("test_worker.c", [src, fw, bd], [bd/"proto.c"], ["-pthread"]),
     ("test_lmv.c", [src, bd], [bd/"proto.c"], []),
 ]
 with tempfile.TemporaryDirectory() as tmp:

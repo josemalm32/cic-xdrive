@@ -1,0 +1,3 @@
+BMW Diagnostics v0.3.3: src/proto.*, src/detail.h, src/app.h, src/catalog.h, src/transport_moip.*,
+third_party/cfw-diag/moip.c and third_party/cfw-diag/cicfw/diag.h, unmodified.
+Newer BMW Diagnostics versions no longer ship transport_moip.c.

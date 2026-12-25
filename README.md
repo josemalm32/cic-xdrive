@@ -6,7 +6,7 @@
 
 BMW CIC HIGH &nbsp; · &nbsp; E & F series &nbsp; · &nbsp; QNX SH4
 
-[**Download v0.8.1**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.1/xdrive-diagnosis-0.8.1.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
+[**Download v0.8.2**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.2/xdrive-diagnosis-0.8.2.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
 
 </div>
 
@@ -51,7 +51,7 @@ The plugin reads the controllers once at start. It keeps scanning every 60 secon
 | Averías | Faults | Read the DSC fault list and open the manual service controls. |
 | Datos VTG | VTG details | Open a dedicated transfer case page and request a full snapshot. |
 
-Only ignition on (KL15) is needed. The engine can stay off. A missing, expired or nonzero speed sample defers every write.
+Only ignition on (KL15) is needed. The engine can stay off. A missing, expired or nonzero speed sample, or an active speed lock, defers every write.
 
 ## Disabling xDrive
 
@@ -59,7 +59,7 @@ The change lasts for the current ignition cycle only. The controller drops it wh
 
 | Series | Controller | Request | Confirmation |
 | --- | --- | --- | --- |
-| F | DSC `0F1860` · `0F1BD0` · `0F2510` · `0F2850` | UDS `2E DB E1 00` off, `01` on (`LMV_FUNKTION`) | Read back `22 DB E1` |
+| F | DSC `0F1620` · `0F1860` · `0F1BD0` · `0F2510` · `0F2850` | UDS `2E DB E1 00` off, `01` on (`LMV_FUNKTION`) | Read back `22 DB E1` |
 | E | DXC `0BC1` · `0BC5` · `0BC8` · `0BC9` · `0BCA` with a transfer case | KWP `31 20 01` clutch passive, `31 20 00` active (`STEUERN_KUPPLUNG`) | Reply `71 20 xx` |
 
 After a verified change the plugin waits two seconds, reads the DSC fault list and clears it without asking again. Codes go to the CFW log and no file is saved. The screen shows no result line. Check the CFW log for rejected or unverified writes. On E-series cars the plugin remembers the confirmed state for the session, because the controller has no read job for it.
@@ -77,22 +77,28 @@ After a verified change the plugin waits two seconds, reads the DSC fault list a
 
 Select **Refresh** to request a new snapshot or **Back** to return to the overview. Each scheduled scan also updates the detail page while it is open.
 
-| Reading | VGSG70 and VGSG90 | LMV_01 |
-| --- | --- | --- |
-| Controller identification | VTG and DSC | VTG and DSC |
-| Torque | Requested and actual, Nm | Requested and actual, Nm, with signal qualifiers |
-| Clutch | Operating state, fault and thermal load | Clutch stage, protection and emergency mode |
-| Actuator | Current, position, temperature and thermal load | Actuator stage and position status |
-| Power supply | KL30 and KL30g | KL30 and KL30B |
-| Other readings | Oil temperature, VTG speed and engine rpm | Controller state |
-| Fault memory | Total and up to six codes with status | Total and up to six codes with status |
+| Reading | VGSG70 and VGSG90 | LMV_84 (E84) | LMV_01 |
+| --- | --- | --- | --- |
+| Controller identification | VTG and DSC | VTG and DSC | VTG and DSC |
+| Torque | Requested and actual, Nm | Requested and actual, Nm | Requested and actual, Nm, with signal qualifiers |
+| Clutch | Operating state, fault and thermal load | Operating state and fault | Clutch stage, protection and emergency mode |
+| Actuator | Current, position, temperature and thermal load | — | Actuator stage and position status |
+| Power supply | KL30 and KL30g | — | KL30 and KL30B |
+| Other readings | Oil temperature, VTG speed and engine rpm | — | Controller state |
+| Fault memory | Total and up to six codes with status | Total and up to six codes with status | Total and up to six codes with status |
+
+While this page is open the torque is read again every few seconds, also while driving. The CFW log keeps each reading, and one before and one after every xDrive change.
 
 A dash means no usable measurement was returned. The overview and VTG fault counts refer to separate control units.
 
 ## Installation
 
+**Everything in one package:** extract [CFW-0.12.0-xDrive-0.8.2-usb.zip](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.2/CFW-0.12.0-xDrive-0.8.2-usb.zip) at the root of an empty FAT32 USB drive and insert it with the CIC already running. It installs or updates CFW and xDrive and restarts the CIC by itself. `REMOTE_HMI` must be active.
+
+**xDrive alone:**
+
 1. Install the [CIC Plugin Framework](https://github.com/josemalm32/cic-plugin-framework) with background HMI subscriptions (0.8.12). Enable `REMOTE_HMI` on the CIC.
-2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.1/xdrive-diagnosis-0.8.1.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
+2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.2/xdrive-diagnosis-0.8.2.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
 3. Insert the drive and open **Settings → CFW → Install and manage apps**. Select **xDrive** and install or update it.
 4. Restart the CIC to refresh the BMW menu entry. Open **Vehicle Information → xDrive**. The first read starts on its own.
 
@@ -115,7 +121,7 @@ The worker identifies the DSC and transfer case before choosing a decoder. The c
 | Protocol | Controller identifiers | Reading |
 | --- | --- | --- |
 | KWP | VGSG90 `0950` · VGSG70 `0D60` | Clutch state and fault from `STATUS_KUPPLUNG` |
-| UDS | DSC `0F1860` · `0F1BD0` · `0F2510` · `0F2850` | LMV function activation flag |
+| UDS | DSC `0F1620` · `0F1860` · `0F1BD0` · `0F2510` · `0F2850` | LMV function activation flag |
 
 For example, the VGSG response byte `0x02` produces **Ready** and **No fault** on the detail page. The low nibble describes readiness and the high nibble describes the clutch fault. The DSC fault count comes from a separate request.
 
@@ -123,18 +129,17 @@ Use **CFW log export** to collect the request and response data, DSC fault codes
 
 ## Building from source
 
-Use Windows with Python 3, MinGW GCC with pthreads and QNX Momentics 6.3 for SH4. Keep these three repositories side by side.
+Use Windows with Python 3, MinGW GCC with pthreads and QNX Momentics 6.3 for SH4. Keep these two repositories side by side.
 
 ```powershell
 git clone https://github.com/josemalm32/cic-plugin-framework.git
-git clone https://github.com/josemalm32/cic-bmw-diagnostics.git
 git clone https://github.com/josemalm32/cic-xdrive.git
 Set-Location cic-xdrive
 python tests/run.py
 python build.py
 ```
 
-Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.8.1.zip`.
+Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.8.2.zip`. With a CFW USB ZIP as argument it also writes a single package with both: `python build.py ../cic-plugin-framework/out/CFW-0.12.0-usb.zip`.
 
 | Source | Responsibility |
 | --- | --- |

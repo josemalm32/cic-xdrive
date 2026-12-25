@@ -69,8 +69,7 @@ enum LmvResult {
 
 static int lmv_supported(const Snapshot *s)
 {
-    return s->uds && (s->dsc_id==0xf1860 || s->dsc_id==0xf1bd0 ||
-                      s->dsc_id==0xf2510 || s->dsc_id==0xf2850);
+    return s->uds && lmv_dsc(s->dsc_id);
 }
 
 static enum LmvResult lmv_write(BdTransport *t,Logger log,const Snapshot *s,int want,

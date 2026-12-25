@@ -39,6 +39,7 @@ int main(void){
     Snapshot s={0};
     enum LmvResult expected[]={LMV_OK,LMV_STOPPED,LMV_REJECTED,LMV_FAILED,LMV_UNVERIFIED,LMV_UNVERIFIED};
     int now;
+    assert(lmv_dsc(0xf1620) && lmv_dsc(0xf2850) && !lmv_dsc(0xf1480) && !lmv_dsc(0xbca));
     s.uds=1;s.dsc_id=0xf1860;
     for(fail=0;fail<6;fail++){
         writes=st=0;value=s.lmv=1;
