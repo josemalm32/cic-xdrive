@@ -1,3 +1,4 @@
 BMW Diagnostics v0.3.3: src/proto.*, src/detail.h, src/app.h, src/catalog.h, src/transport_moip.*,
-third_party/cfw-diag/moip.c and third_party/cfw-diag/cicfw/diag.h, unmodified.
+third_party/cfw-diag/moip.c and third_party/cfw-diag/cicfw/diag.h, unmodified, except
+that cicfw_moip_send() in moip.c also lets the six commands of the xDrive switch through (xdrive_ok).
 Newer BMW Diagnostics versions no longer ship transport_moip.c.

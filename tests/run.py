@@ -1,5 +1,5 @@
 from pathlib import Path
-import tempfile, subprocess
+import os, sys, tempfile, subprocess
 root = Path(__file__).resolve().parent.parent
 fw = root.parent/"cic-plugin-framework"/"include"
 bd = root/"third_party"/"bmw-diagnostics"
@@ -20,4 +20,9 @@ with tempfile.TemporaryDirectory() as tmp:
                tests/name, *extra, *flags, "-o", exe]
         subprocess.run(cmd, check=True)
         subprocess.run([exe], cwd=tmp, check=True)
+    # The real transport against a simulated car: the commands must reach it.
+    driver = Path(tmp)/"wire.exe"
+    subprocess.run(["gcc", "-std=gnu99", "-Wall", "-Wextra", "-Werror", f"-I{src}", f"-I{bd}", tests/"wire_driver.c",
+                    bd/"proto.c", bd/"transport_moip.c", bd/"moip.c", "-o", driver, *(["-lws2_32"] if os.name == "nt" else [])], check=True)
+    subprocess.run([sys.executable, tests/"test_wire.py", driver], check=True)
     print("all tests passed")

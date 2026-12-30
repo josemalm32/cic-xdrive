@@ -6,7 +6,7 @@
 
 BMW CIC HIGH &nbsp; · &nbsp; E & F series &nbsp; · &nbsp; QNX SH4
 
-[**Download v0.8.5**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.5/xdrive-diagnosis-0.8.5.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
+[**Download v0.8.6**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.6/xdrive-diagnosis-0.8.6.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
 
 </div>
 
@@ -106,12 +106,12 @@ A dash means no usable measurement was returned. The overview and VTG fault coun
 
 ## Installation
 
-**Everything in one package:** extract [CFW-0.12.4-xDrive-0.8.5-usb.zip](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.5/CFW-0.12.4-xDrive-0.8.5-usb.zip) at the root of an empty FAT32 USB drive and insert it with the CIC already running. It installs or updates CFW and xDrive and restarts the CIC by itself. `REMOTE_HMI` must be active.
+**Everything in one package:** extract [CFW-0.12.5-xDrive-0.8.6-usb.zip](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.6/CFW-0.12.5-xDrive-0.8.6-usb.zip) at the root of an empty FAT32 USB drive and insert it with the CIC already running. It installs or updates CFW and xDrive and restarts the CIC by itself. `REMOTE_HMI` must be active.
 
 **xDrive alone:**
 
 1. Install the [CIC Plugin Framework](https://github.com/josemalm32/cic-plugin-framework) with background HMI subscriptions (0.8.12). Enable `REMOTE_HMI` on the CIC.
-2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.5/xdrive-diagnosis-0.8.5.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
+2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.6/xdrive-diagnosis-0.8.6.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
 3. Insert the drive and open **Settings → CFW → Install and manage apps**. Select **xDrive** and install or update it.
 4. Restart the CIC to refresh the BMW menu entry. Open **Vehicle Information → xDrive**. The first read starts on its own.
 
@@ -152,7 +152,7 @@ python tests/run.py
 python build.py
 ```
 
-Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.8.5.zip`. With a CFW USB ZIP as argument it also writes a single package with both: `python build.py ../cic-plugin-framework/out/CFW-0.12.4-usb.zip`.
+Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.8.6.zip`. With a CFW USB ZIP as argument it also writes a single package with both: `python build.py ../cic-plugin-framework/out/CFW-0.12.5-usb.zip`.
 
 | Source | Responsibility |
 | --- | --- |

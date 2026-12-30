@@ -87,6 +87,19 @@ static int request_ok(const unsigned char *r, unsigned n)
     return cicfw_diag_allowed(r, n) || cicfw_diag_clear_allowed(r, n);
 }
 
+/* cic-xdrive only: the six commands of the xDrive switch, each to its own ECU. Nothing else that writes. */
+static int xdrive_ok(unsigned target, const unsigned char *r, unsigned n)
+{
+    static const unsigned char open84[] = {0x2e, 0xf0, 0x16, 1, 0xff, 1, 0x4e, 0x10};
+    static const unsigned char normal84[] = {0x2e, 0xf0, 0x16, 0, 0xff, 0, 0x4e, 0x20};
+    if (!r) return 0;
+    if (target == 0x29u) {
+        if (n == 4) return r[0] == 0x2e && r[1] == 0xdb && r[2] == 0xe1 && r[3] <= 1;
+        return n == 3 && r[0] == 0x31 && r[1] == 0x20 && r[2] <= 1;
+    }
+    return target == 0x19u && n == 8 && (!memcmp(r, open84, 8) || !memcmp(r, normal84, 8));
+}
+
 /* ---- framing ------------------------------------------------------------ */
 
 /* Request: len16 type 02 sub DB 0000 FB 06 inst <tester> FktID 0050 OpType 00 00,
@@ -329,7 +342,7 @@ int cicfw_moip_send(void *ctx, unsigned target, unsigned tester,
     Byte buf[14 + 128];
     int k;
     if (!m || m->sock < 0 || !m->registered || tester != m->tester) return -1;
-    if (!request_ok(req, n)) return -1;
+    if (!request_ok(req, n) && !xdrive_ok(target, req, n)) return -1;
     k = cicfw_moip_build_request(buf, sizeof buf, m->tester, target, req, n);
     if (k < 0) return -1;
     m->most_error = 0; m->most_info = 0;
