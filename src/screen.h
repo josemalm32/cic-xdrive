@@ -75,8 +75,13 @@ static int rows(void *p,char out[][CICFW_ROW_MAX],int max)
 #define FLAG(k,label) ROW("%s: %s",label,!(v->valid&(1u<<(k)))?DASH:(v->value[k]?T("Sí","Yes"):"No"))
     if(confirm_bench) {
         ROW("%s",T("Cancelar","Cancel"));
-        ROW("%s",T("Modo banco de pruebas de la caja","Test bench mode of the VTG"));
-        ROW("%s",T("Función de taller, sin probar","Workshop function, untested"));
+        if(dxc_lmv84(&current)) {
+            ROW("%s",T("El DSC abre el embrague","The DSC opens the clutch"));
+            ROW("%s",T("Avisos de ABS, DSC y freno","ABS, DSC and brake warnings"));
+        } else {
+            ROW("%s",T("Modo banco de pruebas de la caja","Test bench mode of the VTG"));
+            ROW("%s",T("Función de taller, sin probar","Workshop function, untested"));
+        }
         ROW("%s",T("Solo en recinto cerrado","Closed area only"));
         ROW("%s",T("Confirmar y abrir embrague","Confirm and open the clutch"));
     } else if(confirm_clear) {

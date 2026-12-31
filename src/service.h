@@ -118,10 +118,44 @@ out:
 /* E-series xDrive (DXC at 0x29, KWP): STEUERN_KUPPLUNG from DXC_70/DXC_90,
  * request 31 20 01 = Kupplung_passiv_geschaltet (xDrive off), 31 20 00 = aktiv.
  * The reply 71 20 <state> carries the state; there is no separate read job. */
+
+/* E70 whose LMV_84 has no test bench mode: seen in one car (DSC 0BC5), which took the DSC job.
+ * No other DSC: whether it works there is not known. */
+static int dxc_lmv84(const Snapshot *s)
+{
+    return !s->uds && s->transfer_id==0x1230 && s->bench_refused && s->dsc_id==0xbc5;
+}
+
+/* The clutch of an LMV_84 is only opened after a confirmation on the screen: never at startup, never
+ * again by itself, and the faults it leaves in the DSC are not cleared. */
+static int needs_confirmation(const Snapshot *s)
+{
+    return !s->uds && s->transfer_id==0x1230;
+}
+
 static int dxc_supported(const Snapshot *s)
 {
-    return !s->uds && s->transfer_id && s->transfer_id!=0x1230 && (s->dsc_id==0xbc1 || s->dsc_id==0xbc5 ||
+    if(s->transfer_id==0x1230) return dxc_lmv84(s);
+    return !s->uds && s->transfer_id && (s->dsc_id==0xbc1 || s->dsc_id==0xbc5 ||
         s->dsc_id==0xbc8 || s->dsc_id==0xbc9 || s->dsc_id==0xbca);
+}
+
+/* Closes the clutch again when the DSC did not confirm that it opened it. */
+static int dxc_restore(BdTransport *t,Logger log,const Snapshot *s)
+{
+    static const unsigned char q[]={0x31,0x20,0};
+    unsigned char r[512];
+    unsigned size,nrc;
+    int i,rc;
+    log("DXC clutch active again: the change was not confirmed");
+    for(i=0;i<3;i++) {
+        if(identify(t,log,0x29,0)!=s->dsc_id) continue;     /* a read also opens a lost session again */
+        size=nrc=0;
+        rc=t->query(t->ctx,0x29,q,sizeof q,r,&size,&nrc,3000);
+        log_reply(log,0x29,q,sizeof q,rc,nrc,r,size);
+        if(!rc && size>=3 && !memcmp(r,"\x71\x20\0",3)) return 1;
+    }
+    return -1;
 }
 
 static enum LmvResult dxc_write(BdTransport *t,Logger log,const Snapshot *s,int want,
@@ -142,20 +176,22 @@ static enum LmvResult dxc_write(BdTransport *t,Logger log,const Snapshot *s,int 
     rc=t->query(t->ctx,0x29,q,sizeof q,r,&size,&nrc,3000);
     log_reply(log,0x29,q,sizeof q,rc,nrc,r,size);
     if(rc==1) { last_nrc=nrc; result=LMV_REJECTED; goto out; }
-    if(rc || size<3 || r[0]!=0x71 || r[1]!=0x20) goto out;
-    if(r[2]==q[2]) { *now=want; result=LMV_OK; }
-    else result=LMV_UNVERIFIED;
+    if(!rc && size>=3 && r[0]==0x71 && r[1]==0x20) {
+        if(r[2]==q[2]) { *now=want; result=LMV_OK; goto out; }
+        result=LMV_UNVERIFIED;
+    }
+    if(!want && dxc_lmv84(s)) *now=dxc_restore(t,log,s);
 out:
     t->close(t->ctx);
     return result;
 }
 
-/* LMV_84 (E84, E70 40d) drives the clutch itself and ignores the DSC job. Its own
+/* LMV_84 (E84, E70 40d) drives the clutch itself. Its own
  * job is STEUERN_PRUEFSTAND, a test bench mode with a fixed torque request:
  * 2E F0 16 <mode> <coding, FF = of the car> <engine> <torque>, state in 22 40 12. */
 static int bench_supported(const Snapshot *s)
 {
-    return !s->uds && s->transfer_id==0x1230;
+    return !s->uds && s->transfer_id==0x1230 && !s->bench_refused;
 }
 
 static int bench_send(BdTransport *t,Logger log,int on,unsigned *nrc)
@@ -176,10 +212,10 @@ static int bench_send(BdTransport *t,Logger log,int on,unsigned *nrc)
 static int bench_state(BdTransport *t,Logger log,int want)
 {
     struct timespec pause={0,300000000};
-    int i,state=-1;
+    int i,state=-1,refused;
     for(i=0;i<3 && state!=want;i++) {
         nanosleep(&pause,NULL);
-        state=read_bench_84(t,log);
+        state=read_bench_84(t,log,&refused);
     }
     return state;
 }
@@ -216,8 +252,8 @@ static int switchable(const Snapshot *s)
     return lmv_supported(s) || dxc_supported(s) || bench_supported(s);
 }
 
-/* The bench mode is never applied without a confirmation on the screen. */
 static int auto_allowed(const Snapshot *s)
 {
+    if(needs_confirmation(s)) return 0;
     return (!s->dsc_id && !s->transfer_id) || lmv_supported(s) || dxc_supported(s);
 }

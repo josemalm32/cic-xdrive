@@ -358,6 +358,8 @@ int cicfw_moip_receive(void *ctx, CicFwDiagFrame *frame, cicfw_u32 deadline)
         int r = next_event(m, &ev, deadline);
         if (r <= 0) return r;
         if (m->network == 0) return -1;
+        /* 04/0C is about a reply that came back to the gateway, not about our request (CFW 0.12.6). */
+        if (ev.type == CICFW_MOIP_EV_ERROR && ev.a == 4 && ev.b == 0x0c) continue;
         if (ev.type == CICFW_MOIP_EV_ERROR) return -1;
         if (ev.type == CICFW_MOIP_EV_DIAG) { *frame = ev.frame; return 1; }
     }

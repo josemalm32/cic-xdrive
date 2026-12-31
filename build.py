@@ -19,7 +19,7 @@ for src in [root/"src/module.c",bd/"proto.c",bd/"transport_moip.c",bd/"moip.c"]:
 tool.run("ntosh-gcc-3.3.5",[*cc,*objs,"-shared","-Wl,-z,defs","-lsocket","-o",so])
 data=so.read_bytes()
 assert data[:6]==b"\x7fELF\x01\x01" and data[16:20]==bytes([3,0,42,0])
-with zipfile.ZipFile("out/xdrive-diagnosis-0.8.6.zip","w") as z:
+with zipfile.ZipFile("out/xdrive-diagnosis-0.8.7.zip","w") as z:
     z.write(so,"cic-xdrive/xdrive.so")
     z.write("plugin.ini","cic-xdrive/plugin.ini")
     z.write("LICENSE.md","cic-xdrive/LICENSE.md")
@@ -27,8 +27,8 @@ with zipfile.ZipFile("out/xdrive-diagnosis-0.8.6.zip","w") as z:
 # python build.py <CFW-x.y.z-usb.zip>: also writes one USB package with CFW and xDrive.
 if len(sys.argv)>1:
     cfw=Path(sys.argv[1])
-    out=Path("out")/cfw.name.replace("-usb.zip","-xDrive-0.8.6-usb.zip")
-    with zipfile.ZipFile(cfw) as a, zipfile.ZipFile("out/xdrive-diagnosis-0.8.6.zip") as b, zipfile.ZipFile(out,"w") as z:
+    out=Path("out")/cfw.name.replace("-usb.zip","-xDrive-0.8.7-usb.zip")
+    with zipfile.ZipFile(cfw) as a, zipfile.ZipFile("out/xdrive-diagnosis-0.8.7.zip") as b, zipfile.ZipFile(out,"w") as z:
         for src,prefix in ((a,""),(b,"plugins/")):
             for i in src.infolist():
                 info=zipfile.ZipInfo(prefix+i.filename,i.date_time)

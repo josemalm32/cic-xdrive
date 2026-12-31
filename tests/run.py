@@ -11,6 +11,7 @@ CASES = [
     ("test_event.c", [src, fw, bd], [bd/"proto.c"], ["-pthread"]),
     ("test_service.c", [src, bd], [bd/"proto.c"], []),
     ("test_worker.c", [src, fw, bd], [bd/"proto.c"], ["-pthread"]),
+    ("test_e70.c", [src, fw, bd], [bd/"proto.c"], ["-pthread"]),
     ("test_lmv.c", [src, bd], [bd/"proto.c"], []),
 ]
 with tempfile.TemporaryDirectory() as tmp:

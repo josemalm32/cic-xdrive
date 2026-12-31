@@ -1,4 +1,4 @@
 BMW Diagnostics v0.3.3: src/proto.*, src/detail.h, src/app.h, src/catalog.h, src/transport_moip.*,
 third_party/cfw-diag/moip.c and third_party/cfw-diag/cicfw/diag.h, unmodified, except
-that cicfw_moip_send() in moip.c also lets the six commands of the xDrive switch through (xdrive_ok).
+that cicfw_moip_send() in moip.c also lets the six commands of the xDrive switch through (xdrive_ok), and cicfw_moip_receive() ignores MOST error 04/0C as CFW 0.12.6 does.
 Newer BMW Diagnostics versions no longer ship transport_moip.c.

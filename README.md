@@ -6,7 +6,7 @@
 
 BMW CIC HIGH &nbsp; · &nbsp; E & F series &nbsp; · &nbsp; QNX SH4
 
-[**Download v0.8.6**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.6/xdrive-diagnosis-0.8.6.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
+[**Download v0.8.7**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.7/xdrive-diagnosis-0.8.7.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
 
 </div>
 
@@ -64,6 +64,7 @@ With the DSC functions the change lasts for the current ignition cycle only. The
 | F | DSC `0F1060` · `0F1620` · `0F1860` · `0F1BD0` · `0F2510` · `0F2850`, and any other that answers `22 DB E1` in a car with a transfer case | UDS `2E DB E1 00` off, `01` on (`LMV_FUNKTION`) | Read back `22 DB E1` |
 | E with VGSG70 or VGSG90 | DXC `0BC1` · `0BC5` · `0BC8` · `0BC9` · `0BCA` | KWP `31 20 01` clutch passive, `31 20 00` active (`STEUERN_KUPPLUNG`) | Reply `71 20 xx` |
 | E with LMV_84 (`1230`: E84, E70 40d) | Transfer case `0x19` | `2E F0 16 01 FF 01 4E 10` clutch open, `2E F0 16 00 FF 00 4E 20` normal (`STEUERN_PRUEFSTAND`) | Read back `22 40 12` |
+| E70 with LMV_84 that answers `7F 22 31` to `22 40 12`, DXC `0BC5` | DSC `0x29` | KWP `31 20 01` clutch passive, `31 20 00` active, after a confirmation | Reply `71 20 xx` |
 
 If the car has none of these functions, the button reads **Switching unavailable on this car**.
 
@@ -74,6 +75,8 @@ If the car has none of these functions, the button reads **Switching unavailable
 - If the state cannot be read back, the plugin sends the normal mode again.
 - Press **Enable xDrive** before you leave the area. Whether the mode ends with the ignition is not documented.
 - The DSC faults are not cleared after the change.
+
+**E70 without the test bench mode.** Some LMV_84 do not have that mode. On an E70 with DSC `0BC5` the plugin then uses the clutch command of the DSC, with the same rules. While xDrive is off, the ABS, DSC, parking brake and brake warning lights are on and the DSC stores the fault `5DE8`: treat ABS and stability control as not working. If the DSC does not confirm the change, the plugin sends the normal state again, up to three times. The plugin remembers the state, so after an ignition change it can be out of date.
 
 After a verified change through the DSC the plugin waits two seconds, reads the DSC fault list and clears it without asking again. Codes go to the CFW log and no file is saved. The screen shows no result line. The CFW log keeps the answer to every write, also the rejected ones with their code. On cars with a VGSG the plugin remembers the confirmed state for the session, because the controller has no read job for it.
 
@@ -106,12 +109,12 @@ A dash means no usable measurement was returned. The overview and VTG fault coun
 
 ## Installation
 
-**Everything in one package:** extract [CFW-0.12.5-xDrive-0.8.6-usb.zip](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.6/CFW-0.12.5-xDrive-0.8.6-usb.zip) at the root of an empty FAT32 USB drive and insert it with the CIC already running. It installs or updates CFW and xDrive and restarts the CIC by itself. `REMOTE_HMI` must be active.
+**Everything in one package:** extract [CFW-0.12.7-xDrive-0.8.7-usb.zip](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.7/CFW-0.12.7-xDrive-0.8.7-usb.zip) at the root of an empty FAT32 USB drive and insert it with the CIC already running. It installs or updates CFW and xDrive and restarts the CIC by itself. `REMOTE_HMI` must be active.
 
 **xDrive alone:**
 
 1. Install the [CIC Plugin Framework](https://github.com/josemalm32/cic-plugin-framework) with background HMI subscriptions (0.8.12). Enable `REMOTE_HMI` on the CIC.
-2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.6/xdrive-diagnosis-0.8.6.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
+2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.7/xdrive-diagnosis-0.8.7.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
 3. Insert the drive and open **Settings → CFW → Install and manage apps**. Select **xDrive** and install or update it.
 4. Restart the CIC to refresh the BMW menu entry. Open **Vehicle Information → xDrive**. The first read starts on its own.
 
@@ -152,7 +155,7 @@ python tests/run.py
 python build.py
 ```
 
-Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.8.6.zip`. With a CFW USB ZIP as argument it also writes a single package with both: `python build.py ../cic-plugin-framework/out/CFW-0.12.5-usb.zip`.
+Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.8.7.zip`. With a CFW USB ZIP as argument it also writes a single package with both: `python build.py ../cic-plugin-framework/out/CFW-0.12.7-usb.zip`.
 
 | Source | Responsibility |
 | --- | --- |

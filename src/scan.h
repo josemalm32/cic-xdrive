@@ -10,6 +10,7 @@ typedef struct {
     BdDtc faults[128];
     unsigned long dsc_id;
     int lmv,clutch;
+    int bench_refused;          /* this LMV_84 has no test bench mode (7F 22 31) */
     unsigned long transfer_id;
 } Snapshot;
 typedef void (*Logger)(const char *);
@@ -66,11 +67,15 @@ static int read_clutch_84(BdTransport *t,Logger log)
 #define BENCH_OPEN 0x4e10u
 
 /* STATUS_PRUEFSTAND: 1 = normal control, 0 = bench mode with the clutch open, -1 = unknown. */
-static int read_bench_84(BdTransport *t,Logger log)
+static int read_bench_84(BdTransport *t,Logger log,int *refused)
 {
     static const unsigned char q[]={0x22,0x40,0x12};
     unsigned char r[512];
-    int n=request(t,log,0x19,q,sizeof q,r);
+    unsigned n=0,nrc=0;
+    int rc=t->query(t->ctx,0x19,q,sizeof q,r,&n,&nrc,1600);
+    log_reply(log,0x19,q,sizeof q,rc,nrc,r,n);
+    *refused=rc==1 && nrc==0x31;
+    if(rc) return -1;
     if(n!=10 || memcmp(r,"\x62\x40\x12",3)) return -1;
     if(r[3]==0) return 1;
     return r[3]==1 && word(r+6)==BENCH_OPEN ? 0 : -1;
@@ -170,7 +175,7 @@ static void scan(BdTransport *t, Logger log, Snapshot *s,int details)
         }
     } else if(!uds && vg==0x1230) {
         if(!details) s->clutch=read_clutch_84(t,log);
-        s->lmv=read_bench_84(t,log);
+        s->lmv=read_bench_84(t,log,&s->bench_refused);
     }
     if(details) read_vtg(t,log,s,uds);
     if(!id) goto done;
